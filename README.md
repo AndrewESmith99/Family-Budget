@@ -4,9 +4,9 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M02 — SQLite foundation.** The executable can check a configuration or
-explicitly initialise the TEST database. It does not start a web service.
-No service has been deployed.
+**M03 — Financial calculations and dates.** The finance package runs
+independently of SQLite. The executable can check a configuration or
+explicitly initialise the TEST database. No web service has been deployed.
 
 ## Check the configuration
 
@@ -64,6 +64,30 @@ support on each connection. The pool permits one open connection per database.
 Existing object definitions are compared with a reference schema built in
 memory. Unrecognised, altered or newer schemas stop the command. If validation
 fails, preserve the file and investigate the mismatch before retrying.
+
+## Financial calculations
+
+[`internal/finance`](internal/finance) uses signed 64-bit AUD cents and checked
+arithmetic. Run `go test ./internal/finance` to check the calculations without
+opening a database. The tests include the fictitious January 2027 UAT figures.
+
+- `ParseAUD` accepts plain dollars or formatted amounts such as `-$1,234.50`.
+  It reports missing values separately and rejects fractional cents. Callers
+  must resolve errors before including an amount in a total.
+- Use `DD/MM/YYYY` for display and `YYYY-MM-DD` for storage. Dates are calendar
+  days within the schema's 1900–2200 year range. Keep them independent of
+  timestamp time zones.
+- Favourable variations are positive. Income uses Actual minus Budget.
+  Expenses use Budget minus Actual. Surplus uses income minus expenses.
+- Supply monthly budgeted expense totals in January–December order for annual
+  contingency. For example, $0.05 in January and $0.05 in December produce
+  a $0.02 annual reserve when all other months are zero.
+- Rollover percentages are decimal strings such as `5` or `-2.75`. The
+  calculation uses an exact fraction and rounds the adjusted amount once.
+  A decrease greater than 100% is invalid because budgets cannot be negative.
+- Manual entries must be non-zero. Negative amounts require a reversal
+  reason. Entry storage and category selection belong to the later Actual
+  workflow in Stage 1.
 
 ## Development checks
 
