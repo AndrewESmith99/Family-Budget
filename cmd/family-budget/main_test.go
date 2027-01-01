@@ -1,8 +1,14 @@
 package main
 
 import (
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AndrewESmith99/Family-Budget/internal/config"
+	"github.com/AndrewESmith99/Family-Budget/internal/database"
 )
 
 func TestCheckConfig(t *testing.T) {
@@ -15,6 +21,32 @@ func TestCheckConfig(t *testing.T) {
 		if !strings.HasPrefix(out.String(), "Family Budget "+env+"\n") {
 			t.Errorf("expected %s identification, got %q", env, out.String())
 		}
+	}
+}
+
+func TestMigrateUsesOnlyTestDirectory(t *testing.T) {
+	test := config.Config{Environment: "TEST", DataDir: t.TempDir()}
+	live := config.Config{Environment: "LIVE", DataDir: t.TempDir()}
+	if err := migrate(t.Context(), live, io.Discard); err == nil {
+		t.Fatal("accepted a migration for a disposable LIVE profile")
+	}
+	link := filepath.Join(t.TempDir(), "redirect")
+	if err := os.Symlink(live.DataDir, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), config.Config{Environment: "TEST", DataDir: link}, io.Discard); err == nil {
+		t.Fatal("accepted a redirected TEST directory")
+	}
+	if err := migrate(t.Context(), test, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	db, err := database.Open(t.Context(), filepath.Join(test.DataDir, "family-budget.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if entries, err := os.ReadDir(live.DataDir); err != nil || len(entries) != 0 {
+		t.Fatalf("expected untouched disposable LIVE directory, got %v, %v", entries, err)
 	}
 }
 

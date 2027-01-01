@@ -4,14 +4,15 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M01 — Project foundation.** The executable checks the selected configuration
-and exits. It does not listen for requests, create directories, open a database
-or run migrations. No service has been deployed.
+**M02 — SQLite foundation.** The executable can check a configuration or
+explicitly initialise the TEST database. It does not start a web service.
+No service has been deployed.
 
 ## Check the configuration
 
-Use Go 1.24.4 or a compatible newer version. M01 uses the standard library only.
-Run these commands from the repository root.
+Use Go 1.24.4 or a compatible newer version with CGO enabled and a C compiler.
+The pinned `go-sqlite3` driver builds its bundled SQLite by default. Run these
+commands from the repository root.
 
 ```sh
 go build -o ./bin/family-budget ./cmd/family-budget
@@ -35,15 +36,40 @@ loopback address and the storage directory to avoid mixing environments.
 | TEST | `127.0.0.1:8081` | `/var/lib/family-budget-test` |
 | LIVE | `127.0.0.1:8082` | `/var/lib/family-budget-live` |
 
-These profiles use the proposed locations from the assessment. The command
-only reports the selection. Separate service accounts, filesystem permissions,
+These profiles use the proposed locations from the assessment. The
+`check-config` command only reports the selection. Separate service accounts, filesystem permissions,
 HTTPS hostnames, credentials and database isolation still require deployment
 and UAT. Keep environment selection in protected deployment configuration.
+
+## Initialise the TEST database
+
+For a configured TEST installation, run the following as the dedicated TEST
+user. The private directory `/var/lib/family-budget-test` must already exist
+and must not be a symbolic link. The command refuses LIVE. Routine development
+only needs the automated checks below, which create their own temporary files.
+
+```sh
+FAMILY_BUDGET_ENV=TEST ./bin/family-budget migrate
+```
+
+This creates `family-budget.sqlite3` with owner-only access if missing.
+The normal database open operation requires an existing, current schema.
+Only [migration 001](migrations/family_budget_stage1_001.sql) is embedded.
+It owns its transaction and records its version. Repeating the command checks
+the existing schema without reapplying completed migrations to the file.
+The proposed migration 002 remains outside the executable.
+
+The driver enables and verifies foreign keys, recursive triggers and JSON
+support on each connection. The pool permits one open connection per database.
+Existing object definitions are compared with a reference schema built in
+memory. Unrecognised, altered or newer schemas stop the command. If validation
+fails, preserve the file and investigate the mismatch before retrying.
 
 ## Development checks
 
 ```sh
-gofmt -l cmd internal
+gofmt -l cmd internal migrations
+go mod verify
 go build ./...
 go test ./...
 go test -race ./...
@@ -51,7 +77,8 @@ go vet ./...
 ~/go/bin/staticcheck ./...
 ```
 
-Tests use synthetic inputs. Never use LIVE data for automated testing.
+Tests use synthetic inputs. The optional SQLite CLI compatibility test runs
+when `sqlite3` is installed. Never use LIVE data for automated testing.
 The cleared example and blank UAT workbook are already tracked. Git ignores
 new spreadsheets and CSVs, but changes to tracked files remain visible to Git.
 Keep populated workbooks, completed UAT records, databases, backups and secrets
