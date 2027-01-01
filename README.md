@@ -4,9 +4,10 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M04 — Authentication and access control.** The application supports local
-administrator setup, sign-in, password changes and sign-out. The protected
-home page currently shows the account controls. No service has been deployed.
+**M05 — Audit and transactions.** Administrator setup, sign-in, password
+changes and sign-out now share a transaction helper that records each
+successful change. The protected home page currently shows the account
+controls. No service has been deployed.
 
 ## Check the configuration
 
@@ -121,6 +122,33 @@ for later Stage 1 milestones.
 Run `go test ./internal/auth ./internal/httpserver ./cmd/family-budget` for
 the automated access checks. UAT-004 and UAT-005 still require a manual browser
 check through the private TEST proxy before release.
+
+## Audit and transaction handling
+
+Use [`audit.Change`](internal/audit/audit.go) for material application writes.
+Perform all reads and writes for one logical change through the supplied
+`audit.Tx`. Using the database pool inside the callback would wait for the
+single connection already held by the transaction.
+
+Return an event with a stable entity ID and action after checking that the
+expected record changed. The helper commits only after one audit row is
+inserted. A callback error, invalid event, failed insert or skipped insert
+rolls back the change. SQLite supplies the UTC timestamp. Use the event ID
+to distinguish events recorded within the same second.
+
+- The four account events accept only the action and fixed administrator
+  identity. The helper rejects credentials, session records and extra payloads.
+- Financial snapshots accept selected scalar fields, including exact integer
+  cents. An absent snapshot is SQL NULL. A cleared field can be JSON null.
+  Manual edits, soft deletions and restorations require both snapshots and a
+  reason. Publishing a budget requires the published status and a reason.
+- Build snapshots explicitly. Never pass request bodies, passwords, tokens,
+  hashes or secrets in any field, including free-text reasons and descriptions.
+  The field checks cannot recognise secrets typed into ordinary text.
+
+Run `go test ./internal/audit ./internal/auth` for transaction and history
+checks. The financial tests use disposable synthetic rows. Manual checks
+UAT-012, UAT-013 and UAT-016 depend on the Actual and revision screens.
 
 ## Financial calculations
 

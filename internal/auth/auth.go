@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/AndrewESmith99/Family-Budget/internal/audit"
 )
 
 const SessionLifetime = 8 * time.Hour
@@ -47,31 +49,24 @@ func CreateAdmin(ctx context.Context, db *sql.DB, username, password string) err
 	if err != nil {
 		return err
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "INSERT INTO app_user(id, username, password_hash) VALUES(1, ?, ?)", username, hash)
-	if err != nil {
-		return errors.New("cannot create administrator, check whether setup is already complete")
-	}
-	return commit(ctx, tx, "admin_created")
+	return accountChange(ctx, db, "admin_created", func(tx audit.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO app_user(id, username, password_hash) VALUES(1, ?, ?)", username, hash)
+		if err != nil {
+			return errors.New("cannot create administrator, check whether setup is already complete")
+		}
+		return nil
+	})
 }
 
-// Keep the event in the same transaction. No credentials or tokens enter the audit log.
-func commit(ctx context.Context, tx *sql.Tx, action string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO audit_events(user_id, action, entity_type, entity_id)
-		VALUES(1, ?, 'app_user', '1')`, action)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+func accountChange(ctx context.Context, db *sql.DB, action string, change func(audit.Tx) error) error {
+	return audit.Change(ctx, db, func(tx audit.Tx) (audit.Event, error) {
+		return audit.Event{Action: action, EntityType: "app_user", EntityID: "1"}, change(tx)
+	})
 }
 
 // Serialise expensive password checks for this single account. All usernames
 // and client addresses share the same five-failure rolling window.
-func (s *Service) authenticate(ctx context.Context, tx *sql.Tx, username, password string) error {
+func (s *Service) authenticate(ctx context.Context, tx audit.Tx, username, password string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -112,25 +107,21 @@ func (s *Service) FormToken(action, token string) string {
 }
 
 func (s *Service) Login(ctx context.Context, username, password string) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	var token string
+	err := accountChange(ctx, s.db, "login", func(tx audit.Tx) error {
+		if err := s.authenticate(ctx, tx, username, password); err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", now.Format(time.RFC3339)); err != nil {
+			return err
+		}
+		token = RandomToken()
+		_, err := tx.ExecContext(ctx, "INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, 1, ?)",
+			s.digest("session", token), now.Add(SessionLifetime).Format(time.RFC3339))
+		return err
+	})
 	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	if err := s.authenticate(ctx, tx, username, password); err != nil {
-		return "", err
-	}
-	now := s.now().UTC()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", now.Format(time.RFC3339)); err != nil {
-		return "", err
-	}
-	token := RandomToken()
-	_, err = tx.ExecContext(ctx, "INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, 1, ?)",
-		s.digest("session", token), now.Add(SessionLifetime).Format(time.RFC3339))
-	if err != nil {
-		return "", err
-	}
-	if err := commit(ctx, tx, "login"); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -165,48 +156,40 @@ func (s *Service) User(ctx context.Context, token string) (string, error) {
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash=?", s.digest("session", token))
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return ErrSession
-	}
-	return commit(ctx, tx, "logout")
+	return accountChange(ctx, s.db, "logout", func(tx audit.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash=?", s.digest("session", token))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrSession
+		}
+		return nil
+	})
 }
 
 func (s *Service) ChangePassword(ctx context.Context, token, current, replacement string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	return accountChange(ctx, s.db, "password_changed", func(tx audit.Tx) error {
+		name, err := s.user(ctx, tx, token)
+		if err != nil {
+			return err
+		}
+		if err := s.authenticate(ctx, tx, name, current); err != nil {
+			return err
+		}
+		if replacement == current {
+			return ErrPassword
+		}
+		hash, err := hashPassword(replacement)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE app_user SET password_hash=? WHERE id=1", hash); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM sessions")
 		return err
-	}
-	defer tx.Rollback()
-	name, err := s.user(ctx, tx, token)
-	if err != nil {
-		return err
-	}
-	if err := s.authenticate(ctx, tx, name, current); err != nil {
-		return err
-	}
-	if replacement == current {
-		return ErrPassword
-	}
-	hash, err := hashPassword(replacement)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE app_user SET password_hash=? WHERE id=1", hash); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
-		return err
-	}
-	return commit(ctx, tx, "password_changed")
+	})
 }

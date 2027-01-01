@@ -163,3 +163,31 @@ func TestPasswordChangeIsAtomic(t *testing.T) {
 		t.Fatalf("failed change replaced password: %v", err)
 	}
 }
+
+func TestSessionChangesRequireAudit(t *testing.T) {
+	s, password := fixture(t)
+	ctx := t.Context()
+	token, err := s.Login(ctx, "tester", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SQLite reports no execution error for a trigger that ignores an insert.
+	if _, err := s.db.Exec(`CREATE TEMP TRIGGER skip_audit BEFORE INSERT ON audit_events
+		BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	if extra, err := s.Login(ctx, "tester", password); err == nil || extra != "" {
+		t.Fatal("issued a session without an audit event")
+	}
+	if err := s.Logout(ctx, token); err == nil {
+		t.Fatal("reported logout success without an audit event")
+	}
+	if _, err := s.User(ctx, token); err != nil {
+		t.Fatalf("failed logout revoked the session: %v", err)
+	}
+	var sessions, events int
+	err = s.db.QueryRow("SELECT count(*), (SELECT count(*) FROM audit_events) FROM sessions").Scan(&sessions, &events)
+	if err != nil || sessions != 1 || events != 2 {
+		t.Fatalf("expected original session and two events, got %d, %d, %v", sessions, events, err)
+	}
+}
