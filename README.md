@@ -4,10 +4,9 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M05 — Audit and transactions.** Administrator setup, sign-in, password
-changes and sign-out now share a transaction helper that records each
-successful change. The protected home page currently shows the account
-controls. No service has been deployed.
+**M06 — Calendar years and categories.** The protected home page lets you
+create and select years and manage the shared category hierarchy. Monthly
+budget entry and publication follow in M07. No service has been deployed.
 
 ## Check the configuration
 
@@ -98,10 +97,9 @@ Use distinct TEST and LIVE hostnames, service users, databases and secrets.
 Do not publish the listener or expose the proxy to the public internet.
 Plain HTTP browser access is rejected.
 
-Visit `/login` through that private origin. Sign out from the account page.
+Visit `/login` through that private origin. The private pages and login forms
+require cookies. Use **Account** at `/settings` to change your password.
 Changing the password requires the current password and revokes all sessions.
-The private pages and login forms require cookies. Financial pages are planned
-for later Stage 1 milestones.
 
 ### Authentication defaults
 
@@ -123,6 +121,43 @@ Run `go test ./internal/auth ./internal/httpserver ./cmd/family-budget` for
 the automated access checks. UAT-004 and UAT-005 still require a manual browser
 check through the private TEST proxy before release.
 
+## Calendar years and categories
+
+On **Years** (`/` or `/years`), enter a year from 1900 to 2200. Each year
+runs from 1 January to 31 December and starts with an empty original budget
+draft (revision 0). The new year opens after creation. The home page defaults
+to the newest year. Select another year to view its date range.
+
+When the category list is empty, **Use the 34 workbook categories** is
+selected by default. Clear it to start with a blank list. The starter list
+uses the 29 expense and five income names from the cleared workbook, in
+worksheet order within each type, with surrounding spaces trimmed. All start
+at the top level. The application reads no workbook or amounts during setup.
+
+On **Categories** (`/categories`), changes apply across all years.
+
+- Choose a parent of the same type to add a subcategory. Sibling names must
+  be unique within each type, ignoring case and including archived names.
+  Lower display numbers appear first, with ties in creation order.
+- Only active categories with no children can receive new amounts. Archived
+  children still count as children. Move or archive active children before
+  archiving their parent. Archiving keeps historical amounts and their totals.
+- **Owner decision for M06** — Keep a used leaf intact. Choose **Edit** on
+  that category, then **create a separate parent**. Enter a new name and
+  save it, then add children under the new category. The form copies the
+  original type, parent and display order. Existing amounts stay where they are.
+- The application blocks adding children to a used leaf and moving or
+  reclassifying it or its ancestors. This covers published budgets and Actuals.
+  As a safeguard it also covers saved draft amounts, soft-deleted entries,
+  historical variations and source selections. Renaming or reordering an
+  active category retains its identifier and is audited.
+
+Run `go test ./internal/budget ./internal/categories ./internal/httpserver`
+for setup, hierarchy and form checks. The rollup tests include archived
+history and verify that each leaf contributes once to each ancestor.
+Manual checks UAT-006, UAT-007 and UAT-020 remain open. The budget grid and
+publication workflow are still needed for full acceptance.
+
 ## Audit and transaction handling
 
 Use [`audit.Change`](internal/audit/audit.go) for material application writes.
@@ -131,10 +166,12 @@ Perform all reads and writes for one logical change through the supplied
 single connection already held by the transaction.
 
 Return an event with a stable entity ID and action after checking that the
-expected record changed. The helper commits only after one audit row is
-inserted. A callback error, invalid event, failed insert or skipped insert
-rolls back the change. SQLite supplies the UTC timestamp. Use the event ID
-to distinguish events recorded within the same second.
+expected record changed. Use `audit.Changes` for a group of related writes,
+returning one event per entity. The year, original draft and optional starter
+categories commit together with their audit events. A callback error, empty
+event list, invalid event, failed insert or skipped insert rolls back the
+whole change. SQLite supplies the UTC timestamp. Use the event ID to
+distinguish events recorded within the same second.
 
 - The four account events accept only the action and fixed administrator
   identity. The helper rejects credentials, session records and extra payloads.

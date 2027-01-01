@@ -17,6 +17,7 @@
       Family Budget
     </div>
     {{if .Name}}
+    <nav><a href="/">Years</a><a href="/categories">Categories</a></nav>
     <h1>Account</h1>
     <form class="session" action="/logout" method="post">
       <input type="hidden" name="csrf" value="{{.Logout}}">

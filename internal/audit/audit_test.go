@@ -117,6 +117,18 @@ func TestCreatePreservesIntegerPrecisionAndNulls(t *testing.T) {
 	}
 }
 
+func TestEmptyAuditBatchRollsBack(t *testing.T) {
+	db := fixture(t)
+	err := audit.Changes(t.Context(), db, func(tx audit.Tx) ([]audit.Event, error) {
+		_, err := tx.ExecContext(t.Context(), "UPDATE manual_actuals SET cents=130000 WHERE id=1")
+		return nil, err
+	})
+	if !errors.Is(err, audit.ErrInvalidEvent) {
+		t.Fatalf("expected rejection of empty audit batch, got %v", err)
+	}
+	checkState(t, db, 135000, 0)
+}
+
 func TestCallbackFailureRollsBack(t *testing.T) {
 	db := fixture(t)
 	stop := errors.New("reject change")

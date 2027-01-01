@@ -37,17 +37,30 @@ var ErrInvalidEvent = errors.New("invalid or unsafe audit event")
 // transaction. Callback errors pass through unchanged. The caller must use
 // the supplied Tx for all reads and writes in the callback.
 func Change(ctx context.Context, db *sql.DB, change func(Tx) (Event, error)) error {
+	return Changes(ctx, db, func(tx Tx) ([]Event, error) {
+		event, err := change(tx)
+		return []Event{event}, err
+	})
+}
+
+// Changes commits related writes together, with one audit event per entity.
+func Changes(ctx context.Context, db *sql.DB, change func(Tx) ([]Event, error)) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	event, err := change(tx)
+	events, err := change(tx)
 	if err != nil {
 		return err
 	}
-	if err := event.append(ctx, tx); err != nil {
-		return fmt.Errorf("record audit event: %w", err)
+	if len(events) == 0 {
+		return ErrInvalidEvent
+	}
+	for _, event := range events {
+		if err := event.append(ctx, tx); err != nil {
+			return fmt.Errorf("record audit event: %w", err)
+		}
 	}
 	return tx.Commit()
 }

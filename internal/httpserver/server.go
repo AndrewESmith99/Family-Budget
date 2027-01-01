@@ -25,6 +25,7 @@ var accountCSS string
 var account = template.Must(template.New("account").Parse(accountHTML))
 
 type server struct {
+	db                  *sql.DB
 	auth                *auth.Service
 	env, origin, cookie string
 }
@@ -42,7 +43,7 @@ func New(db *sql.DB, env, origin, secret string) (http.Handler, error) {
 	if err != nil || len(key) != 32 || [32]byte(key) == [32]byte{} {
 		return nil, errors.New("FAMILY_BUDGET_SESSION_KEY must be 32 random bytes encoded as hex")
 	}
-	return &server{auth: auth.New(db, [32]byte(key)), env: env, origin: origin, cookie: "__Host-family-budget-" + env}, nil
+	return &server{db: db, auth: auth.New(db, [32]byte(key)), env: env, origin: origin, cookie: "__Host-family-budget-" + env}, nil
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +94,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /", "GET /settings":
+	case "GET /", "GET /years", "POST /years", "GET /categories", "POST /categories":
+		s.setup(w, r, token)
+	case "GET /settings":
 		s.render(w, name, token, http.StatusOK, "")
 	case "POST /logout":
 		s.finishSession(w, r, s.auth.Logout(r.Context(), token))
@@ -199,8 +202,12 @@ func (s *server) render(w http.ResponseWriter, name, token string, status int, m
 		s.env, name, message, s.auth.FormToken("/login", token),
 		s.auth.FormToken("/settings", token), s.auth.FormToken("/logout", token),
 	}
+	s.writePage(w, account, status, data)
+}
+
+func (s *server) writePage(w http.ResponseWriter, view *template.Template, status int, data any) {
 	var page strings.Builder
-	if err := account.Execute(&page, data); err != nil {
+	if err := view.Execute(&page, data); err != nil {
 		s.reject(w, http.StatusInternalServerError)
 		return
 	}

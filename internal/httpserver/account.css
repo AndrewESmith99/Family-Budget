@@ -43,3 +43,51 @@ button { cursor: pointer; background: #076459; color: white; border: 0; font-wei
 button:hover { background: #004d42; }
 .link, .link:hover { width: auto; padding-inline: 0; color: #076459; background: none; text-decoration: underline; }
 :focus-visible { outline: 3px solid #2968b9; outline-offset: 3px; }
+a { color: #076459; text-underline-offset: .2em; }
+nav, .topline, .years { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+nav a, .item a, .cancel, summary { display: inline-block; padding-block: .7rem; }
+nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
+.workspace { width: min(64rem, 94%); }
+.topline { justify-content: space-between; border-bottom: 1px solid #d4e2de; padding-bottom: 1rem; }
+.columns {
+  display: grid;
+  grid-template-columns: minmax(17rem, 2fr) minmax(0, 3fr);
+  gap: 2rem;
+  align-items: start;
+  margin-top: 1.25rem;
+}
+section { overflow-wrap: anywhere; min-width: 0; }
+section h2:first-child { margin-top: 0; }
+.panel { padding: 1.25rem; border-radius: .75rem; background: #eff4f2; scroll-margin-top: 4rem; }
+.panel p { font-size: .95rem; margin-bottom: 1rem; }
+.choice { display: flex; gap: .6rem; align-items: center; }
+.choice input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: #076459; }
+select {
+  display: block;
+  width: 100%;
+  padding: .8rem;
+  margin-top: .35rem;
+  border: 1px solid #758989;
+  background: white;
+  border-radius: .5rem;
+  font: inherit;
+  font-weight: 400;
+}
+.item {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  border-bottom: 1px solid #d4e2de;
+  min-height: 3rem;
+}
+.order, small { color: #475d5e; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.years { margin: 1rem 0; gap: .5rem; }
+.years a { padding: .65rem 1rem; border: 1px solid #076459; border-radius: .5rem; }
+.years [aria-current] { background: #076459; color: white; text-decoration: none; }
+summary { cursor: pointer; color: #942d22; text-decoration: underline; }
+.archive { background: #942d22; }
+@media (max-width: 44rem) {
+  .columns { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .topline, nav { gap: .7rem; }
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .ShowCategories}}Categories{{else}}Calendar years{{end}} · Family Budget · {{.Env}}</title>
+  <link rel="stylesheet" href="/account.css">
+</head>
+<body>
+  <header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header>
+  <main class="workspace">
+    <div class="topline">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="currentColor"/>
+          <path d="M7 15 16 7 25 15M10 14V24H22V14M14 24V18H18V24" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+        </svg>
+        Family Budget
+      </div>
+      <nav aria-label="Main">
+        <a href="/" {{if not .ShowCategories}}aria-current="page"{{end}}>Years</a>
+        <a href="/categories" {{if .ShowCategories}}aria-current="page"{{end}}>Categories</a>
+        <a href="/settings">Account</a>
+        <form action="/logout" method="post">
+          <input type="hidden" name="csrf" value="{{.Logout}}">
+          <button class="link">Sign out</button>
+        </form>
+      </nav>
+    </div>
+    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    {{if .ShowCategories}}
+    <h1>Categories</h1>
+    <p>Categories are shared across all years. Lower display numbers appear first within a group.</p>
+    <div class="columns">
+      <section class="panel" id="editor">
+        <h2>{{if .Editor.ID}}Edit category{{else if .SeparateFrom}}Create a separate parent{{else}}Add a category{{end}}</h2>
+        {{if .SeparateFrom}}
+        <p>Choose a new name, then add subcategories under it. {{.SeparateFrom}} and its amounts will stay in place.</p>
+        {{else if .Original.Used}}
+        <p>This category has records. To group future entries, <a href="/categories?separate={{.Editor.ID}}#editor">create a separate parent</a>.</p>
+        {{end}}
+        <form action="/categories" method="post">
+          <input type="hidden" name="csrf" value="{{.CategoriesToken}}">
+          <input type="hidden" name="action" value="save">
+          <input type="hidden" name="id" value="{{.Editor.ID}}">
+          <label>Name<input name="name" required value="{{.Editor.Name}}"></label>
+          <label>Type
+            <select name="kind">
+              <option value="income" {{if eq .Editor.Kind "income"}}selected{{end}}>Income</option>
+              <option value="expense" {{if eq .Editor.Kind "expense"}}selected{{end}}>Expense</option>
+            </select>
+          </label>
+          <label>Parent category
+            <select name="parent">
+              <option value="0">None (top level)</option>
+              {{range .Items}}{{if and (ne .ID $.Editor.ID) (not .ArchivedAt) (not .Used)}}
+              <option value="{{.ID}}" {{if eq .ID $.Editor.ParentID}}selected{{end}}>{{if eq .Kind "income"}}Income{{else}}Expense{{end}} · {{.Path}}</option>
+              {{end}}{{end}}
+            </select>
+          </label>
+          <label>Display order<input type="number" name="order" min="0" step="1" required value="{{.Editor.Order}}"></label>
+          <button>{{if .Editor.ID}}Save changes{{else}}Add category{{end}}</button>
+        </form>
+        {{if .Editor.ID}}
+        <a class="cancel" href="/categories">Cancel editing</a>
+        <details>
+          <summary>Archive category</summary>
+          <p>Archive {{.Original.Path}}? Its history will be retained. New entries will be blocked.</p>
+          <form action="/categories" method="post">
+            <input type="hidden" name="csrf" value="{{.CategoriesToken}}">
+            <input type="hidden" name="action" value="archive">
+            <input type="hidden" name="id" value="{{.Editor.ID}}">
+            <button class="archive">Confirm archive</button>
+          </form>
+        </details>
+        {{end}}
+      </section>
+      <section>
+        {{if .Items}}
+        {{$kind := ""}}
+        {{range .Items}}
+        {{if ne .Kind $kind}}
+        <h2>{{if eq .Kind "income"}}Income{{else}}Expenses{{end}}</h2>
+        {{$kind = .Kind}}
+        {{end}}
+        <div class="item">
+          <span class="order">{{.Order}}</span>
+          <span>{{.Path}}</span>
+          {{if .ArchivedAt}}<small>Archived</small>{{else}}
+          <a href="/categories?edit={{.ID}}#editor" aria-label="Edit {{.Path}}">Edit</a>
+          {{end}}
+        </div>
+        {{end}}
+        {{else}}
+        <h2>No categories yet</h2>
+        <p>Add the first category here or start with the workbook list when you <a href="/">create a year</a>.</p>
+        {{end}}
+      </section>
+    </div>
+    {{else}}
+    <h1>Calendar years</h1>
+    <div class="columns">
+      <section class="panel">
+        <h2>Create a year</h2>
+        <form action="/years" method="post">
+          <input type="hidden" name="csrf" value="{{.YearsToken}}">
+          <label>Calendar year<input type="number" inputmode="numeric" name="year" min="1900" max="2200" value="{{.YearInput}}" placeholder="2027" required></label>
+          {{if not .Items}}
+          <label class="choice"><input type="checkbox" name="starter" value="yes"{{if .Starter}} checked{{end}}>Use the 34 workbook categories</label>
+          <p>Clear the checkbox to start without categories. No amounts are imported.</p>
+          {{else}}
+          <p>The new year uses the existing categories and starts without amounts.</p>
+          {{end}}
+          <button>Create year</button>
+        </form>
+      </section>
+      <section>
+        {{if .Years}}
+        <h2>Select a year</h2>
+        <div class="years">
+          {{range .Years}}<a href="/years?year={{.}}" {{if eq . $.Selected}}aria-current="true"{{end}}>{{.}}</a>{{end}}
+        </div>
+        <h2>{{.Selected}} budget</h2>
+        <p>01/01/{{.Selected}} – 31/12/{{.Selected}}</p>
+        <p>Active categories available for amounts <strong>{{.Leaves}}</strong></p>
+        <a class="cancel" href="/categories">Manage categories</a>
+        {{else}}
+        <h2>Start your budget</h2>
+        <p>Create a calendar year for January to December. The original budget starts as a draft.</p>
+        {{end}}
+      </section>
+    </div>
+    {{end}}
+  </main>
+</body>
+</html>
