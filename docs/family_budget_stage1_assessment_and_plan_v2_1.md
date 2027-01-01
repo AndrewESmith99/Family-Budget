@@ -812,40 +812,40 @@ You can replace *Pending* below with your decision or reply in chat using the de
 | **B — Recommended** | Include all expense categories, calculate 10% monthly and sum the monthly reserves. |
 | C | Exclude Travel and Capital Expenses, calculate 10% monthly and sum the monthly reserves. |
 
-**Your response** — *Pending*
+**Your response** — B
 
 ### Decision 2 — Contingency rounding
 
 **Recommendation.** For monthly calculations, round half-up to the nearest cent for each monthly reserve and sum those reserves for the year. If you select option A above, please specify how any remaining cents should be distributed across months.
 
-**Your response** — *Pending*
+**Your response** — Proceed with recommendation
 
 ### Decision 3 — Refunds and reversals
 
 **Recommendation.** Apply a documented negative Actual to the original category in the month the refund occurs. Preserve the original purchase month unchanged.
 
-**Your response** — *Pending*
+**Your response** — Proceed with recommendation
 
 ### Decision 4 — Workbook interpretation
 
 | Question | Your response |
 |---|---|
-| Does `10` represent calendar year 2010 or another designation? | *Pending* |
-| Is the supplied workbook intentionally a cleared example? | *Pending* |
-| Should the 29 expense and five income category names form the starting category list? | *Pending* |
-| Should missing imported amounts always require explicit resolution before publication? | *Pending* |
+| Does `10` represent calendar year 2010 or another designation? | `10` represents 2010 |
+| Is the supplied workbook intentionally a cleared example? | yes |
+| Should the 29 expense and five income category names form the starting category list? | yes |
+| Should missing imported amounts always require explicit resolution before publication? | yes |
 
 ### Decision 5 — Budget rollover
 
 **Recommendation.** Apply percentage adjustments to both income and expense categories, consistent with UAT-018. Round each adjusted monthly leaf amount half-up to cents.
 
-**Your response** — *Pending*
+**Your response** — proceed with recommendation
 
 ### Decision 6 — Database safeguards
 
 **Recommendation.** Preserve migration 001 unchanged and authorise preparation of a separate migration 002 proposal covering historical immutability, duplicate imports and publication safeguards. The SQL changes would be presented separately for review before application.
 
-**Your response** — *Pending*
+**Your response** — proceed with recommendation
 
 ### Decision 7 — Architecture
 
@@ -859,16 +859,18 @@ The following components make up the proposed architecture.
 - Separate TEST and LIVE instances.
 - Manual SQLite-consistent recovery from Stage 1.
 
-**Your response** — *Pending*
+**Your response** — agreed
 
 ### Decision 8 — Development sequence
 
 The proposed 15-milestone Stage 1 plan begins with M01 after Git repository status has been confirmed. Please indicate whether you approve the sequence and whether you authorise starting M01.
 
-**Your response** — *Pending*
+**Your response** — Git repository status is now confirmed and configured. I approve the sequence and authorize starting M01
 
 ### Final recommendation
 
 The supplied database provides a sound foundation, and the existing spreadsheet offers a useful reference for the interface and migration process. The most important outstanding decision is how to calculate contingency. It affects household budget totals and should be settled before financial code is written.
+
+The contingency is 10% of total expenses only applies to cashflow budgetting only. 
 
 **Planning and assessment are complete. Implementation awaits explicit authorisation. LIVE deployment requires separate approval.**
