@@ -4,9 +4,9 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M03 — Financial calculations and dates.** The finance package runs
-independently of SQLite. The executable can check a configuration or
-explicitly initialise the TEST database. No web service has been deployed.
+**M04 — Authentication and access control.** The application supports local
+administrator setup, sign-in, password changes and sign-out. The protected
+home page currently shows the account controls. No service has been deployed.
 
 ## Check the configuration
 
@@ -64,6 +64,63 @@ support on each connection. The pool permits one open connection per database.
 Existing object definitions are compared with a reference schema built in
 memory. Unrecognised, altered or newer schemas stop the command. If validation
 fails, preserve the file and investigate the mismatch before retrying.
+
+## Set up access in TEST
+
+These instructions are for a provisioned TEST instance. Keep the database and
+deployment configuration accessible only to the TEST service account. Run the
+local setup command as that account after migration. Replace `USERNAME` with
+the desired login name.
+
+```sh
+FAMILY_BUDGET_ENV=TEST ./bin/family-budget create-admin USERNAME
+```
+
+Enter the password twice at the hidden terminal prompts. Passwords must be
+15–256 characters. There is no default password, web registration or command
+line password option. Repeating setup cannot replace an existing administrator.
+Use the same command after a future confirmed TEST reset restores a blank database.
+
+Provide these settings through protected service configuration outside Git.
+
+| Setting | TEST value |
+|---|---|
+| `FAMILY_BUDGET_ENV` | `TEST` |
+| `FAMILY_BUDGET_ORIGIN` | The exact external HTTPS origin, for example `https://budget-test.example`, without a trailing slash |
+| `FAMILY_BUDGET_SESSION_KEY` | A secret generated once per environment with `openssl rand -hex 32`. Keep it private and stable across restarts. Rotating it invalidates outstanding sessions. |
+
+Run `./bin/family-budget serve` with those settings. The TEST listener is
+`127.0.0.1:8081`. Configure a private Tailscale HTTPS reverse proxy on the
+same host. Preserve the external Host header, overwrite `X-Forwarded-Proto`
+with `https` on HTTPS requests and restrict access to trusted clients.
+Use distinct TEST and LIVE hostnames, service users, databases and secrets.
+Do not publish the listener or expose the proxy to the public internet.
+Plain HTTP browser access is rejected.
+
+Visit `/login` through that private origin. Sign out from the account page.
+Changing the password requires the current password and revokes all sessions.
+The private pages and login forms require cookies. Financial pages are planned
+for later Stage 1 milestones.
+
+### Authentication defaults
+
+- Passwords use a unique random salt and Argon2id with 19 MiB of memory,
+  two iterations and one lane. See the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+- Five failed password checks in a rolling minute temporarily block further
+  attempts across the single account. A successful check clears the failure
+  count. The limiter is process-local and resets on restart.
+- Sessions expire eight hours after sign-in, with no sliding extension.
+  SQLite stores keyed digests of random session tokens. The browser receives
+  a Secure, HttpOnly, SameSite=Strict host-only cookie.
+- POST forms require an action-specific CSRF token tied to the login nonce
+  or current session. Responses use `Cache-Control: no-store`.
+- Account creation, sign-in, sign-out and password changes record audit
+  events in the transaction that changes the account or session. Passwords,
+  hashes and session tokens are excluded from those events.
+
+Run `go test ./internal/auth ./internal/httpserver ./cmd/family-budget` for
+the automated access checks. UAT-004 and UAT-005 still require a manual browser
+check through the private TEST proxy before release.
 
 ## Financial calculations
 

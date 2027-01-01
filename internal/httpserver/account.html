@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Name}}Account{{else}}Sign in{{end}} · Family Budget · {{.Env}}</title>
+  <link rel="stylesheet" href="/account.css">
+</head>
+<body>
+  <header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header>
+  <main>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor"/>
+        <path d="M7 15 16 7 25 15M10 14V24H22V14M14 24V18H18V24" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+      </svg>
+      Family Budget
+    </div>
+    {{if .Name}}
+    <h1>Account</h1>
+    <form class="session" action="/logout" method="post">
+      <input type="hidden" name="csrf" value="{{.Logout}}">
+      <span>Signed in as <strong>{{.Name}}</strong></span>
+      <button class="link">Sign out</button>
+    </form>
+    <h2>Change password</h2>
+    <p>Use 15 to 256 characters. Changing your password signs you out on all devices.</p>
+    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    <form action="/settings" method="post">
+      <input type="hidden" name="csrf" value="{{.Settings}}">
+      <input type="hidden" name="username" autocomplete="username" value="{{.Name}}">
+      <label>Current password<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>New password<input type="password" name="new" autocomplete="new-password" required></label>
+      <label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" required></label>
+      <button>Change password and sign out</button>
+    </form>
+    {{else}}
+    <h1>Sign in</h1>
+    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    <form action="/login" method="post">
+      <input type="hidden" name="csrf" value="{{.Login}}">
+      <label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+      <button>Sign in</button>
+    </form>
+    {{end}}
+  </main>
+</body>
+</html>
