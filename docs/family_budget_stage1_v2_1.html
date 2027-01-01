@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en-AU"><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/><title>family budget stage1 v2</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#172b3a;max-width:1000px;margin:40px auto;padding:0 24px}h1{font-size:2.1rem;color:#123c55;line-height:1.2;border-bottom:3px solid #167d88;padding-bottom:16px}h2{color:#123c55;margin-top:2em;border-bottom:1px solid #dce5e9}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{padding:10px;text-align:left;vertical-align:top;border:1px solid #dce5e9}th{background:#123c55;color:white}tr:nth-child(even){background:#f3f7f8}code{background:#edf2f4;overflow-wrap:anywhere}footer{margin-top:40px;border-top:1px solid #ddd;color:#536675;font-size:.85rem}@media print{body{margin:0;font-size:11pt}tr{break-inside:avoid}h2{break-after:avoid}}</style><body><h1>Family Budget — Stage 1 detailed specification</h1>
+<p><strong>Version 2.1 | 1 January 2027 | Design for review</strong></p>
+<h2>1. Release objective and boundaries</h2>
+<p>Replace the monthly Budget, Actual and Variation spreadsheet workflow with a secure single-user browser application. Stage 1 does not replace the Visa and Bank registers: continue using those externally until Stage 2. No account balances, CSV import, reconciliation, forecasts, advanced reports, automatic backup UI, attachments or PWA installation in this release.</p>
+<h2>2. Architecture and deployment</h2>
+<p>Go net/http, server-rendered HTML templates, optional HTMX, SQLite 3.37+ with STRICT tables and JSON support. One process per environment on Debian LXC, dedicated service user, protected database directory, systemd restart on failure, Proxmox start at boot, private Tailscale HTTPS access. No public exposure. Use parameterised SQL, Argon2id password hashing, hashed session tokens, secure HttpOnly SameSite cookies, CSRF protection, login rate limiting, session expiry, no default password. Basic manual installation/run instructions and consistent backup/restore procedure are required; full installer and automated operations are Stage 5. Git and versioned migrations from day one. No implementation code is delivered by this design.</p>
+<h2>3. Screens and workflows</h2>
+<table>
+<thead>
+<tr>
+<th>Screen</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Login</td>
+<td>Initial administrator setup through protected local command; login/logout, change password, expiry</td>
+</tr>
+<tr>
+<td>Year home</td>
+<td>Select/create calendar year; simple income, expense and surplus totals; links to three grids</td>
+</tr>
+<tr>
+<td>Categories</td>
+<td>Create, order, archive categories and subcategories; prevent cycles and mixed income/expense branches</td>
+</tr>
+<tr>
+<td>Budget</td>
+<td>Jan–Dec and annual total, editable leaf values, parent rollups, original/current selector, revision history</td>
+</tr>
+<tr>
+<td>Rollover</td>
+<td>Select source year and original/current baseline, unchanged/percentage/blank, preview, confirm</td>
+</tr>
+<tr>
+<td>Actual</td>
+<td>Monthly grid, drill down to manual entries or imported source cell; add/edit/soft-delete/restore manual entries</td>
+</tr>
+<tr>
+<td>Variation</td>
+<td>Select original/current baseline; favourable signs, monthly and annual totals</td>
+</tr>
+<tr>
+<td>Migration</td>
+<td>Upload workbook, map year and categories, preview monthly figures and exceptions, confirm atomic import</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>Web-based ordinary preferences, password/session controls; sensitive configuration protected on Debian</td>
+</tr>
+</tbody>
+</table>
+<p>Responsive grids scroll horizontally with sticky category labels; accessible keyboard and touch controls; AUD and DD/MM/YYYY. No advanced dashboard or theme selector until Stage 4.</p>
+<h2>4. Financial rules</h2>
+<p>Store integer cents, parse decimal input without binary floating point. Income and expense budget amounts are positive magnitudes; manual actual amounts are positive normally, negative only for documented reversals. No bank/card ledger in Stage 1. Enter purchases on purchase date, not card payment date; exclude transfers and card repayments from manual actuals. Refunds reduce original category in refund month (proposed policy); linked ledger refunds deferred. Actuals use either historical summary or manual entries per year/month/category, never both. Parent totals aggregate leaf categories only. Expense variation = budget minus actual; income variation = actual minus budget. Surplus = income minus expense; reserve-adjusted surplus = surplus minus contingency. Contingency = 10% of monthly budgeted expense, rounded half-up to cents, annual reserve sum of months (proposed rounding policy). Reserve never enters Actual. Zero budget/actual cells display zero; missing imported values must be flagged, not silently assumed zero.</p>
+<h2>5. Budget lifecycle</h2>
+<p>Create year and revision 0 as draft, populate all leaf-month values (zero allowed), validate and publish atomically. Published revisions are immutable. Editing clones the latest published snapshot into a new draft; save publishes next sequential revision with reason and audit. Discard abandoned drafts safely. Reject stale concurrent edits. Rollover creates a new year without changing the source; percentage adjustment uses decimal arithmetic and half-up cent rounding, preview before commit. Archive categories rather than delete; prohibit changing kind or parent of categories used by published budgets or actuals in Stage 1 to preserve history. New categories can be added and budgeted in a new revision. No approval workflow.</p>
+<h2>6. Historical migration</h2>
+<p>Source: BudgetForAndrew.xlsx, five worksheets Budget 10, Actual 10, Variation 10, Visa Worksheet, Bank Worksheet. Import only monthly category values from first three in Stage 1; preserve original file securely with SHA-256, source cell and migration report. Confirm suffix 10 year explicitly. Map category hierarchy, distinguish detail from subtotal/formula rows, inspect missing/cached formula values and December totals, preview exceptions and compare monthly/annual totals. Preserve source variation as evidence but calculate displayed variation anew. Import all identifiable years from supplied workbooks; do not fabricate absent years. Stage 2 handles bank/card detail. Prevent duplicate workbook commit by hash and mapping review. Historical cells default to historical mode; prohibit manual entries in those cells until user explicitly switches to manual mode after previewing replacement totals. Preserve historical evidence and audit switch; never silently add manual and historical totals. Stage 2 will introduce ledger mode and explicit cutover/matching.</p>
+<h2>7. Database design</h2>
+<p>Companion: family_budget_stage1_001.sql. 14 tables, two views, indexes and selected triggers. Relationships: user→sessions/audit; year→budget versions→monthly amounts; categories self-reference and link to budget/actual rows; migration run→historical rows and imported budget cells; actual_source selects authority for each cell. current_budget selects latest published version; monthly_actual selects historical or manual totals. No future-stage tables. Migration 001 is for a new database, not an upgrade of the earlier full-scope SQL proposal.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Tables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Foundation</td>
+<td>schema_migrations, app_user, sessions, app_settings, audit_events</td>
+</tr>
+<tr>
+<td>Budget</td>
+<td>financial_years, categories, budget_versions, budget_amounts</td>
+</tr>
+<tr>
+<td>Actual</td>
+<td>manual_actuals, historical_actuals, historical_variations, actual_source</td>
+</tr>
+<tr>
+<td>Migration</td>
+<td>migration_runs</td>
+</tr>
+</tbody>
+</table>
+<p>Go service must enforce category acyclicity, leaf-only posting, immutable historical source rows, category archival restrictions, revision sequencing and completeness, source mode changes, valid dates and amounts, duplicate import review, audit in same transaction as every material change, and checked integer arithmetic. SQL triggers are partial safeguards, not complete accounting validation. Store source workbook outside public root; migration report records mapping and original file location. No passwords/tokens in audit. Soft deletion retains manual entries; edits and recovery audited with before/after and reason. Future migrations must preserve identifiers and history.</p>
+<h2>8. Routes and implementation sequence</h2>
+<p>GET /login, POST /login, POST /logout; GET /years/{year}/{budget|actual|variation}; POST /years, POST /years/{year}/rollover, POST /budgets/{year}/revisions; GET/POST /categories; POST /actuals and /actuals/{id}/edit|delete|restore; POST /migration/preview and /migration/{id}/commit; GET/POST /settings. All mutations authenticated, CSRF-protected, validated and transactional. Build foundation, category/year service, budget engine, actual/variation engine, migration, UI, deployment and acceptance tests in that order.</p>
+<h2>9. Acceptance criteria</h2>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Budget $500 expense, actual $120</td>
+<td>Favourable $380; reserve $50 separate</td>
+</tr>
+<tr>
+<td>Income budget $500, actual $450</td>
+<td>Unfavourable $50</td>
+</tr>
+<tr>
+<td>Original $200 revised $250</td>
+<td>Both selectable; published rows immutable</td>
+</tr>
+<tr>
+<td>Parent with $100 and $200 children</td>
+<td>Parent $300, no double counting</td>
+</tr>
+<tr>
+<td>Rollover +10%</td>
+<td>$100 becomes $110; prior year unchanged</td>
+</tr>
+<tr>
+<td>Historical $150 and manual $120 overlap</td>
+<td>Only selected source counted; switch explicit and audited</td>
+</tr>
+<tr>
+<td>Delete/restore manual $120</td>
+<td>Active total changes and returns; audit retained</td>
+</tr>
+<tr>
+<td>Invalid date or category cycle</td>
+<td>Rejected; no partial writes</td>
+</tr>
+<tr>
+<td>Workbook year ambiguous or formula missing</td>
+<td>Preview flags issue; no silent import</td>
+</tr>
+<tr>
+<td>Unauthenticated request / invalid CSRF</td>
+<td>Rejected; no financial data exposed</td>
+</tr>
+<tr>
+<td>Restart and manual backup restore</td>
+<td>Service restarts; restored copy matches source totals</td>
+</tr>
+<tr>
+<td>iPad and desktop</td>
+<td>All months accessible; no clipped controls</td>
+</tr>
+</tbody>
+</table>
+<h2>10. Review and release gate</h2>
+<p>Confirm workbook year and category mappings, proposed contingency rounding and refund month policy. Test SQL on a clean database and Go integration once built; compare imported figures against workbook; test manual backup and restore on a separate database; user accepts Stage 1 before Stage 2. SQL smoke testing is not application testing. No implementation has started.</p>
+<h2>Test and live environments — approved Stage 1 addition</h2><p>Maintain separate TEST and LIVE instances of the same application, initially in the same Debian LXC if resources permit. Each has its own systemd service, port, private HTTPS URL, database, session secrets, credentials and storage directory. Use separate restricted service users and filesystem permissions so TEST cannot write LIVE data. Environment identity is protected deployment configuration, not a web preference. TEST displays a permanent prominent banner on every screen; LIVE is clearly identified. Never copy real data into TEST by default.</p><p>TEST supports creating a blank budget, loading deterministic fictitious sample data and importing a workbook copy using the normal migration workflow. Sample data must not overwrite existing records silently. A test-only reset requires explicit confirmation, clears only TEST data and restores a clean initial state. The server must refuse reset and sample-data operations in LIVE, including direct requests. Validate the target database and environment before destructive operations; record reset outcome in a separate operational log. Provide instructions for initial administrator setup after reset.</p><p>Use the companion Stage 1 UAT workbook to record release version, test results, defects and approval. Before every live release: run automated tests, deploy to TEST, exercise new and regression cases, resolve financial/security defects, obtain user acceptance, take a SQLite-consistent live backup and deploy the approved build with migrations. Verify live smoke tests and retain a recovery path. Automated backups and full administration remain Stage 5. Both environments use the same versioned schema; no new financial tables are required.</p><h3>Sample fixture and acceptance</h3><p>Use 2027 with January salary $8,000; housing $2,500; groceries $1,200; utilities $400; transport $600; other $800. January actuals respectively $8,000, $2,500, $1,350, $350, $500 and $700. Other months zero for this fixture. Expected budget expense $5,500, actual expense $5,400, favourable expense variation $100, budget surplus $2,500, actual surplus $2,600, reserve $550 and reserve-adjusted budget surplus $1,950. Blank-budget creation must also work without loading the fixture. Verify isolation using a disposable LIVE-configured instance with synthetic sentinel data, never destructive testing on real LIVE. Test reset, sample loading, direct endpoint rejection, separate credentials and restart persistence. See family_budget_stage1_uat_v2_1.xlsx. Existing open financial policy decisions remain review items.</p><footer>Family Budget • Design documentation • 1 January 2027</footer></body></html>

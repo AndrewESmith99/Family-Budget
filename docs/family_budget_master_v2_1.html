@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en-AU"><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/><title>family budget master v2</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#172b3a;max-width:1000px;margin:40px auto;padding:0 24px}h1{font-size:2.1rem;color:#123c55;line-height:1.2;border-bottom:3px solid #167d88;padding-bottom:16px}h2{color:#123c55;margin-top:2em;border-bottom:1px solid #dce5e9}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{padding:10px;text-align:left;vertical-align:top;border:1px solid #dce5e9}th{background:#123c55;color:white}tr:nth-child(even){background:#f3f7f8}code{background:#edf2f4;overflow-wrap:anywhere}footer{margin-top:40px;border-top:1px solid #ddd;color:#536675;font-size:.85rem}@media print{body{margin:0;font-size:11pt}tr{break-inside:avoid}h2{break-after:avoid}}</style><body><h1>Family Budget — Detailed Application Specification and Database Design</h1>
+<p><strong>Version:</strong> 2.0 staged master · <strong>Date:</strong> 1 January 2027<br/>
+<strong>Source:</strong> <code>BudgetForAndrew.xlsx</code>, plus decisions confirmed in the requirements discussion.<br/>
+<strong>Status:</strong> Six-stage roadmap approved; detailed stage designs require review. Not a working application.<br/>
+<strong>Companions:</strong> Staged roadmap, Stage 1 detailed specification and Stage 1 SQL migration. The full v1 schema is historical design material, not the initial migration.</p>
+<h2>1. Executive summary</h2>
+<p>Replace the Excel-based family budget with a single-user Go web application in a Debian LXC on Proxmox. It will use a SQLite database, a responsive online-only Progressive Web App, Australian dollars, Australian dates (DD/MM/YYYY), and <strong>calendar years (1 January–31 December)</strong>. Home-network access and remote access over a <strong>private Tailscale VPN</strong> are required. Financial data stays on the server; the PWA will not provide offline financial editing.</p>
+<p><strong>Design priorities:</strong> accounting correctness, traceable source data, reconciliation, recovery, maintainability, and a familiar monthly budget/actual/variation grid.</p>
+<h2>2. Workbook assessment and source fidelity</h2>
+<p>The source workbook contains exactly five sheets: <code>Budget 10</code>, <code>Actual 10</code>, <code>Variation 10</code>, <code>Visa Worksheet</code>, and <code>Bank Worksheet</code>. The first three share January–December columns and category rows. Examples of source categories include Electricity, Gas, Telephone, &amp; Net, Rates, Water Rates, Dentist, Pharmacy, Medical, Optical, Health Insurance and Haircuts. The Visa and Bank worksheets have category totals and balance/reconciliation-style information.</p>
+<p><strong>Important migration caveats:</strong> The suffix <code>10</code> is <strong>not independently verified as a calendar year</strong>; the migration wizard must show a year-mapping preview rather than silently assuming 2010. Prior workbook inspection identified formula/reference anomalies and some annual ranges that may omit December. Workbook formulas are evidence of the legacy workflow, not authoritative accounting rules. Imported figures must be compared with original cell references and exceptions reported. No source workbook will be modified.</p>
+<p>The user requested <strong>all available historical years</strong>. This particular uploaded file visibly provides only the five sheets named above; the wizard will import every year that can be reliably identified from it and flag any missing or ambiguous year rather than inventing additional historical years.</p>
+<h2>3. Confirmed scope and explicit exclusions</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Required behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Annual budget</td>
+<td>January–December income/expense categories, subcategories, original and revised budgets, annual and monthly totals</td>
+</tr>
+<tr>
+<td>Rollover</td>
+<td>Copy unchanged; copy with a percentage adjustment; or create blank budget with retained category structure</td>
+</tr>
+<tr>
+<td>Revisions</td>
+<td>Immediate effect on save; immutable original baseline; revision history with before/after and reason; no approval workflow</td>
+</tr>
+<tr>
+<td>Contingency</td>
+<td>Additional reserve equal to <strong>10% of budgeted expenditure</strong>, not an Actual expense; show separately in cash-flow planning</td>
+</tr>
+<tr>
+<td>Accounts</td>
+<td>Any number of bank and credit-card accounts; manually entered dated opening balances; inclusion toggle for household bank totals</td>
+</tr>
+<tr>
+<td>Balances</td>
+<td>Bank and credit-card running balances; credit-card liability; net household position = included bank balances minus card liabilities</td>
+</tr>
+<tr>
+<td>Reconciliation</td>
+<td>Per-account statement balance comparison; pending/disputed amounts; documented adjustments; lock completed periods; explicit audited reopening</td>
+</tr>
+<tr>
+<td>Transactions</td>
+<td>Imported/manual entries, split category allocations, supplier mapping, linked refunds, matched internal transfers, soft deletion and recovery</td>
+</tr>
+<tr>
+<td>Imported provenance</td>
+<td>Imported date, amount, description and reference remain immutable; corrections use documented replacements/adjustments</td>
+</tr>
+<tr>
+<td>Duplicates</td>
+<td>Check manual and imported entries; review uncertain matches; never silently delete</td>
+</tr>
+<tr>
+<td>Forecast</td>
+<td>Monthly budget projection <strong>and</strong> daily account forecast; selectable 30/60/90/180/365 days, default 90</td>
+</tr>
+<tr>
+<td>Planned entries</td>
+<td>Recurring and one-off expected transactions remain outside Actual until matched or confirmed</td>
+</tr>
+<tr>
+<td>Alerts</td>
+<td>Per-bank-account minimum forecast balance and optional combined household threshold; backup failures via dashboard and configurable email</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>Comprehensive, rearrangeable and hideable widgets; sensible defaults</td>
+</tr>
+<tr>
+<td>Charts</td>
+<td>Interactive budget/actual, category, income/expense, balance, forecast and year-on-year charts</td>
+</tr>
+<tr>
+<td>Reports</td>
+<td>Manual Excel, CSV and PDF exports with date/account/category filters; no scheduled financial report emails</td>
+</tr>
+<tr>
+<td>Search</td>
+<td>Cross-account advanced transaction filtering and export of filtered results</td>
+</tr>
+<tr>
+<td>Attachments</td>
+<td>Multiple PDF/JPEG/PNG/HEIC receipts and invoices per transaction; secure storage and backup</td>
+</tr>
+<tr>
+<td>Appearance</td>
+<td>Light, dark and automatic device-following themes</td>
+</tr>
+<tr>
+<td>Access</td>
+<td>One full-access login; responsive PWA; Tailscale remote access; no offline financial data editing</td>
+</tr>
+<tr>
+<td>Operations</td>
+<td>Daily local and external backups, configurable retention, downloads, web and CLI restores with validation/safety backup</td>
+</tr>
+<tr>
+<td>Updates</td>
+<td>Manually initiated with safety backup and rollback; automatic service startup and crash restart</td>
+</tr>
+<tr>
+<td>Admin</td>
+<td>Web settings, diagnostic health/log download and manual-only SQLite integrity checks/optimisation/statistics</td>
+</tr>
+<tr>
+<td>Installation</td>
+<td>Automated Debian LXC installation script <strong>and</strong> detailed manual installation documentation in implementation deliverables</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Explicitly excluded:</strong> OCR and receipt data extraction; free-text transaction notes; category overspending alerts; scheduled emailed financial reports; multi-user roles; automatic application updates; scheduled SQLite maintenance; offline financial editing.</p>
+<h2>4. User interface and navigation</h2>
+<ol>
+<li><strong>Dashboard:</strong> included bank total, excluded account balances separately, card liabilities, net household position, monthly budget remaining, budget/actual graph, upcoming commitments, minimum-balance warnings, reconciliation and backup health. Widgets can be reordered, hidden and restored; reset layout.</li>
+<li><strong>Year selector:</strong> every imported/created calendar year; Budget, Actual, Variation views retain consistent category ordering.</li>
+<li><strong>Budget:</strong> category tree, 12 monthly columns, annual totals, editable amounts, original/current revision switch, revision timeline, rollover preview and confirmation.</li>
+<li><strong>Actual:</strong> monthly transaction-derived allocations, historical summary figures where necessary, drill-down to underlying transactions; never count source summary and transaction-derived data twice.</li>
+<li><strong>Variation:</strong> expense favourable = budget − actual; income favourable = actual − budget. Allow original or current revised budget as comparison baseline.</li>
+<li><strong>Accounts:</strong> any number of bank/card accounts; register with running balances, search, imports, split editor, linked transfers/refunds, reconciliation, opening balance and inclusion settings.</li>
+<li><strong>Planned &amp; recurring:</strong> rule editor, occurrence calendar, one-off plans, variable/skip/confirm/match flows, forecasts.</li>
+<li><strong>Reports:</strong> preview and manual export to XLSX, CSV, PDF; filtered transaction exports.</li>
+<li><strong>Settings/Admin:</strong> supplier/category rules, CSV profiles, backups, restore, alert email, theme, dashboard, security, diagnostics and manual maintenance.</li>
+</ol>
+<p>Responsive design should support desktop, iPad landscape/portrait, and narrow iPhone screens. Wide monthly grids should scroll horizontally with sticky category headings rather than silently hiding months. Accessible labels, keyboard navigation, contrast and touch targets are acceptance requirements.</p>
+<h2>5. Financial model and calculations</h2>
+<p><strong>Money:</strong> integer cents in SQLite; never binary floating-point for persisted money. Currency AUD only. Dates persisted ISO YYYY-MM-DD, shown DD/MM/YYYY. Timestamp events UTC. The application must validate dates and calendar-month boundaries.</p>
+<p><strong>Account-specific ledger signs:</strong> For a <strong>bank account</strong>, positive ledger delta increases the asset balance and negative reduces it. For a <strong>credit card</strong>, positive delta increases the <strong>outstanding liability</strong> (purchase, fee, interest) and negative reduces it (payment, refund). Thus a $200 card purchase has a <strong>+20,000 cent card delta</strong>, while a $200 bank purchase has a <strong>−20,000 cent bank delta</strong>. The reporting expense magnitude is positive $200 in either case. This avoids the common error of treating credit-card liability as a bank asset.</p>
+<p><strong>Running balance:</strong> <code>opening balance + sum(active ledger deltas up to transaction)</code> ordered by effective date, then stable statement order/reference where available, then internal ID. Backdated corrections recompute all later balances. Credit-card running balance is outstanding liability, not available credit. The application must distinguish posted/cleared and pending amounts when comparing to a statement.</p>
+<p><strong>Household position:</strong> <code>sum(included bank balances) − sum(outstanding balances of credit cards included in household liability reporting)</code>. Default includes all cards; this card-inclusion treatment must be made explicit in settings if exceptions are ever needed. Excluded bank balances remain separately visible. A transfer across the included/excluded boundary changes the included subtotal but is still not income/expense.</p>
+<p><strong>Expense recognition:</strong> transaction/purchase date determines Actual month, including Visa purchases. Card settlement is a transfer between bank and card ledgers; it changes balances but does not create another expense. Bank and card fees and interest are categorised expenses.</p>
+<p><strong>Splits:</strong> one immutable source transaction may have multiple allocations; allocation magnitudes must equal the absolute source amount before classification is final. Category totals derive from allocations, not source transaction totals. Linked full/partial refunds reduce original-category spending <strong>in the refund's transaction month</strong>, retaining both transactions and original dates.</p>
+<p><strong>Internal transfers:</strong> link both sides when available; automatic matching may propose but not assume uncertain matches. Transfer legs affect account balances, not Actual income/expenditure. Credit-card payments are a special case of this rule.</p>
+<p><strong>Contingency:</strong> <code>round(10% × budgeted expenditure)</code> per defined aggregation policy; store the basis points with each budget version, preserve original and revised values. Contingency is a reserve shown separately, never a transaction or Actual expense. To prevent rounding discrepancies, define whether the 10% is rounded monthly or on annual aggregate before implementation; proposed default is monthly rounding to cents and annual sum of months.</p>
+<p><strong>Budget versions:</strong> revision 0 is original baseline; each save creates a new immutable full-year snapshot or equivalent logically immutable revision. New versions take effect immediately. Rollover does not modify prior years. Category archival does not rewrite historical classifications.</p>
+<p><strong>Forecast:</strong> daily forecast starts with latest reliable confirmed account balance and adds upcoming planned occurrences and dated one-off items. Confirmed actuals replace expected occurrences rather than being counted twice. Provide forecast date range choices 30, 60, 90 (default), 180, 365 days. Monthly projection is budget-driven and separately shows contingency reserve; daily forecast is event-driven and should not subtract the same budget expense again. Display projected lows and threshold breach dates for each bank account and optional combined included-bank threshold. <strong>No category overspending alerts.</strong></p>
+<h2>6. Imports, categorisation and migration</h2>
+<p><strong>CSV profiles:</strong> multiple named profiles per account; column mapping, header rows, encoding, transaction/posted date formats, debit/credit columns or signed amount, sign convention, reference, balance and description. Upload → staging preview → validation → supplier rule matching → duplicate/transfer/refund suggestions → user corrections/exclusions → atomic commit. Import history and SHA-256 hashes retained. Identical files are warned/blocked from accidental repeat import; different files with repeated rows require review.</p>
+<p><strong>Supplier matching precedence:</strong> account-specific rule, then shared rule; exact match ahead of substring at the same scope/priority. Ambiguous matches require review. Manual per-transaction categorisation overrides supplier defaults without changing rules. Multiple rules per account are allowed. No silent auto-categorisation on ambiguous matches.</p>
+<p><strong>Migration:</strong> import all identifiable historical years; import category structure, monthly budgets, actual and variation figures, bank/card transaction-level data where present, and separately uploaded historical CSV statements. Preview source sheet/cell and year mapping, create opening balances, identify broken formulas and conflicting totals, validate each year's monthly and annual totals, produce an exception report, and preserve the source file. Historical summary actuals remain separate from ledger-derived actuals; a defined source-of-truth precedence prevents overlap. Variation history is preserved as source evidence, while new variation is recomputed from budget and actual.</p>
+<h2>7. Reconciliation, immutability and audit</h2>
+<p>Each account reconciliation stores statement date/balance, calculated cleared balance, documented pending/disputed items and any manual adjustment. The discrepancy must be <strong>zero after authorised documented adjustments</strong> before completion; never silently force a match. Completion locks covered transactions and category allocations. Reopening requires explicit reason, timestamp and audit event; only then can covered financial data be changed. Original statement balances and imported financial fields remain unchanged. Financial corrections create linked replacement/adjustment records with reason and audit trail. Soft deletion excludes a record from active reporting but retains it for recovery and import duplicate checks.</p>
+<p>The audit log records material changes with timestamp, user (single account), entity, old/new values and reason where required. Never log passwords, tokens, raw attachments or secrets.</p>
+<h2>8. Data architecture and SQLite schema</h2>
+<p><strong>Proposed stack:</strong> Go standard <code>net/http</code>, HTML templates with optional HTMX for partial updates, SQLite with explicit migrations, a systemd service, and Caddy or comparable HTTPS reverse proxy. Tailscale provides private remote network access. Go backend handles all accounting calculations and validates transactional invariants. Single process is sufficient for initial household deployment; SQLite is not exposed on the network.</p>
+<p>The historical full-scope v1 SQL proposal defines 36 tables. The following groups describe the target architecture, not the initial database. Stage 1 uses its own smaller migration. Major groups:</p>
+<table>
+<thead>
+<tr>
+<th>Domain</th>
+<th>Main tables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Identity/settings</td>
+<td><code>app_user</code>, <code>sessions</code>, <code>app_settings</code>, <code>dashboard_preferences</code></td>
+</tr>
+<tr>
+<td>Categories/budgets</td>
+<td><code>categories</code>, <code>financial_years</code>, <code>budget_versions</code>, <code>budget_amounts</code>, <code>budget_parameters</code></td>
+</tr>
+<tr>
+<td>Accounts/transactions</td>
+<td><code>accounts</code>, <code>account_balance_snapshots</code>, <code>transactions</code>, <code>transaction_allocations</code>, <code>transfer_links</code>, <code>refund_links</code>, <code>transaction_corrections</code></td>
+</tr>
+<tr>
+<td>Supplier matching</td>
+<td><code>suppliers</code>, <code>supplier_match_rules</code>, <code>supplier_category_rules</code></td>
+</tr>
+<tr>
+<td>Imports</td>
+<td><code>csv_profiles</code>, <code>import_batches</code>, <code>import_staging_rows</code></td>
+</tr>
+<tr>
+<td>Forecasting</td>
+<td><code>recurring_rules</code>, <code>planned_occurrences</code></td>
+</tr>
+<tr>
+<td>Reconciliation</td>
+<td><code>reconciliations</code>, <code>reconciliation_items</code>, <code>reconciliation_adjustments</code></td>
+</tr>
+<tr>
+<td>Documents/history</td>
+<td><code>attachments</code>, <code>historical_monthly_actuals</code>, <code>historical_variations</code>, <code>migration_runs</code></td>
+</tr>
+<tr>
+<td>Operations</td>
+<td><code>backup_runs</code>, <code>restore_runs</code>, <code>email_alert_events</code>, <code>audit_events</code>, <code>schema_migrations</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Key relationships:</strong> <code>account 1→many transactions</code>; <code>transaction 1→many allocations</code>; <code>category 1→many allocations</code>; <code>budget version 1→many monthly budget amounts</code>; <code>import batch 1→many staged rows/transactions</code>; <code>reconciliation many↔many transactions</code>; <code>transaction 1→many attachments</code>; <code>recurring rule 1→many planned occurrences</code>. Category hierarchy is self-referential.</p>
+<p><strong>Invariants requiring Go service transactions:</strong> split allocations sum exactly; category kind matches transaction; category hierarchy is acyclic; linked transfer legs are economically balanced; refunds do not exceed eligible original purchase amounts without explicit exception; completed reconciliation locks are enforced across related records; confirmed planned occurrences do not double-count; and historical summary rows do not overlap detailed actuals. The SQL includes selected guard triggers, <strong>not</strong> a complete replacement for service-level validation.</p>
+<p><strong>Schema review items before production:</strong> add effective audit hooks for all material write paths; determine whether partial reconciliation periods require stronger uniqueness constraints; verify transfer/card inclusion semantics; implement schema migrations for future versions; define exact forecast handling of pending card settlements; and validate external-storage attachment recovery. SQL syntax was tested, but application integration and accounting tests are still outstanding.</p>
+<h2>9. Security, PWA and deployment</h2>
+<p>One full-access user, salted modern password hash (Argon2id preferred), session expiry, login rate limiting, CSRF protection, secure and HttpOnly cookies, strict input validation and parameterised SQL. HTTPS is required for PWA features; configure HTTPS over Tailscale (e.g. Tailscale certificate or trusted reverse-proxy TLS). No public router port-forwarding. Local access must also use a trusted HTTPS hostname if full PWA behaviour is desired. PWA may cache static assets, but <strong>never cache sensitive financial data for offline viewing/editing</strong>. Uploads are MIME-validated, size-limited, stored outside the public document root, and served only after authentication.</p>
+<p><strong>Debian LXC:</strong> dedicated unprivileged service account; SQLite and attachments on persistent volumes; systemd <code>Restart=on-failure</code>; Proxmox container <code>Start at boot</code>; restrictive file permissions, firewall, health checks. Deliver both an automated installation script and a documented manual installation path <strong>during implementation</strong>. Do not assume the script already exists.</p>
+<p><strong>Updates:</strong> manually initiated only. Before update: validated backup of DB, attachments and config, preserve prior executable, run migration compatibility checks, verify health; rollback both binary and compatible database state on failure. No unattended app upgrades.</p>
+<h2>10. Backup, restore and operations</h2>
+<p>Daily consistent SQLite online backups to <strong>local and external storage</strong>, with independently configurable retention, checksums, attachment/config inclusion, backup status and manual downloads. Use SQLite backup API or <code>VACUUM INTO</code>, not unsafe copying of a live database. Backups must be complete recovery bundles, not database-only files when attachments exist. Dashboard alerts and optional configurable SMTP emails report failures and stale destinations; no scheduled financial reports.</p>
+<p><strong>Restore via web or CLI:</strong> select backup → verify checksum, manifest, schema and attachment completeness → explicit confirmation → create safety backup of current state → quiesce writes → restore atomically → validate integrity → restart/revoke sessions → audit. If validation or safety backup fails, abort without overwriting current data.</p>
+<p><strong>Admin:</strong> health, version, uptime, storage, DB size, import errors, backup status, background jobs and logs downloadable with sensitive data redacted. Manual-only integrity check, optimisation and statistics, with confirmations/safety backup for disruptive operations. No automatic database maintenance schedule.</p>
+<h2>11. Reporting and exports</h2>
+<p>Reports include Budget, Actual, Variation, income/expense, category spending, all account transaction registers with running balances, reconciliation summaries, cash-flow forecasts and year comparisons. Filters: calendar year, date range, account(s), category/subcategory and transaction status/type. Export manually to formatted XLSX, machine-readable CSV and printable PDF; filtered transaction search exports use the same formats. Escape CSV spreadsheet-formula prefixes, and never expose raw secrets in exports.</p>
+<h2>12. API/routes (illustrative, subject to implementation)</h2>
+<p>| Route | Purpose |
+|---|---|
+| <code>GET /</code> | Dashboard |
+| <code>GET /years/{year}/{budget|actual|variation}</code> | Monthly grids |
+| <code>POST /years/{year}/rollover</code> | Preview/confirm new-year budget |
+| <code>POST /budgets/{year}/revisions</code> | Save audited revision |
+| <code>GET /accounts/{id}/transactions</code> | Register, running balances, filters |
+| <code>POST /accounts/{id}/imports/preview</code> | Stage CSV and detect issues |
+| <code>POST /imports/{id}/commit</code> | Commit reviewed import atomically |
+| <code>POST /transactions/{id}/allocations</code> | Update split allocations |
+| <code>POST /transfers/match</code> | Confirm transfer pair |
+| <code>POST /reconciliations/{id}/complete</code> | Validate and lock |
+| <code>POST /reconciliations/{id}/reopen</code> | Audited unlock |
+| <code>GET /reports/export</code> | Manual XLSX/CSV/PDF download |
+| <code>POST /admin/backups</code> | Manual backup |
+| <code>POST /admin/restores</code> | Validated restore with safety backup |
+| <code>POST /admin/database/check</code> | Manual integrity check |</p>
+<p>All state-changing requests require authentication, CSRF protection, validation, atomic database transactions and audit events.</p>
+<h2>13. Acceptance tests</h2>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Visa purchase on 28 January; card paid 15 February</td>
+<td>Expense in January exactly once; February payment is transfer only</td>
+</tr>
+<tr>
+<td>$150 bank purchase split $120 groceries/$30 household</td>
+<td>One $150 ledger entry; two category allocations summing to $150</td>
+</tr>
+<tr>
+<td>Bank-to-bank $1,000 transfer</td>
+<td>Both running balances change; net household income/expense remains zero</td>
+</tr>
+<tr>
+<td>Credit card purchase $200 then refund $50 next month</td>
+<td>Card liability reflects both; next month original expense category decreases $50</td>
+</tr>
+<tr>
+<td>Duplicate CSV and manual transaction</td>
+<td>Warning/review; no silent deletion or duplicate posting</td>
+</tr>
+<tr>
+<td>Imported source amount edited</td>
+<td>Database rejects direct change; documented correction path required</td>
+</tr>
+<tr>
+<td>Reconciled transaction deletion</td>
+<td>Blocked until explicit audited reconciliation reopening</td>
+</tr>
+<tr>
+<td>10% contingency on $5,000 budget expense</td>
+<td>$500 separate reserve; Actual expense unchanged</td>
+</tr>
+<tr>
+<td>Original budget $200 revised to $250</td>
+<td>Both preserved; original/revised variance selectable; audit entry present</td>
+</tr>
+<tr>
+<td>Forecast expected $120 bill matched to imported $120 bill</td>
+<td>Forecast replaces expected with confirmed; Actual counted once</td>
+</tr>
+<tr>
+<td>Forecast crosses account minimum</td>
+<td>Dashboard identifies account, amount and date; no category overspend warning</td>
+</tr>
+<tr>
+<td>Backup restore missing attachment</td>
+<td>Validation fails before current data is overwritten</td>
+</tr>
+<tr>
+<td>Proxmox reboot or Go crash</td>
+<td>Container/service starts or restarts automatically</td>
+</tr>
+<tr>
+<td>iPad PWA disconnected</td>
+<td>No offline financial editing or cached private records</td>
+</tr>
+<tr>
+<td>All historical workbook years</td>
+<td>Only source-supported years imported; ambiguous year mappings flagged</td>
+</tr>
+<tr>
+<td>Manual XLSX/CSV/PDF export</td>
+<td>Correct filters and figures; no scheduled report email</td>
+</tr>
+</tbody>
+</table>
+<h2>14. Approved implementation roadmap</h2>
+<p>Each stage requires a detailed design, versioned migration, automated tests, user acceptance and a recoverable release. No later-stage feature is required to finish Stage 1.</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Scope</th>
+<th>Release acceptance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 — Core budgeting</td>
+<td>Login, years, categories, monthly Budget/Actual/Variation, rollover, revisions, contingency, manual entries, basic historical Excel migration, responsive UI</td>
+<td>Monthly and annual figures reconcile to approved source; original budgets preserved; manual entries counted once; secure deployment works</td>
+</tr>
+<tr>
+<td>2 — Accounts</td>
+<td>Bank/card accounts, opening/running balances, CSV profiles, supplier rules, splits, transfers, refunds, duplicate review, search, reconciliation, historical ledger migration</td>
+<td>Card payment and internal transfer do not double-count; split totals match; reconciliation locks; historical summaries replaced only after review</td>
+</tr>
+<tr>
+<td>3 — Planning</td>
+<td>Recurring and one-off planned items, matching, monthly projections, daily cash flow, 30/60/90/180/365-day horizons, thresholds</td>
+<td>Matched plans counted once; forecast lows and threshold dates correct</td>
+</tr>
+<tr>
+<td>4 — Analysis</td>
+<td>Custom dashboard, charts, year comparison, advanced filters, manual XLSX/CSV/PDF reports, themes</td>
+<td>Filtered totals agree with ledger and budget; layout preferences persist</td>
+</tr>
+<tr>
+<td>5 — Operations</td>
+<td>Daily local/external backups, retention, notifications, web/CLI restore, diagnostics, manual SQLite maintenance, installer, update/rollback</td>
+<td>Restore drill succeeds; failures alert; update rollback tested; both installation paths documented</td>
+</tr>
+<tr>
+<td>6 — Refinement</td>
+<td>Attachments, online-only PWA, Home Screen, mobile optimisation, performance and usability</td>
+<td>Authenticated attachments included in recovery bundles; no offline financial cache; mobile acceptance tests pass</td>
+</tr>
+</tbody>
+</table>
+<h2>15. Outstanding design decisions</h2>
+<p>Confirm workbook year mapping and ambiguous source lines before import; obtain representative CSVs before Stage 2; confirm backup mounts and SMTP before Stage 5. The monthly contingency rounding and refund-month policy are design recommendations, not new user confirmations.</p>
+<h2>Test and live environments — approved Stage 1 addition</h2><p>Maintain separate TEST and LIVE instances of the same application, initially in the same Debian LXC if resources permit. Each has its own systemd service, port, private HTTPS URL, database, session secrets, credentials and storage directory. Use separate restricted service users and filesystem permissions so TEST cannot write LIVE data. Environment identity is protected deployment configuration, not a web preference. TEST displays a permanent prominent banner on every screen; LIVE is clearly identified. Never copy real data into TEST by default.</p><p>TEST supports creating a blank budget, loading deterministic fictitious sample data and importing a workbook copy using the normal migration workflow. Sample data must not overwrite existing records silently. A test-only reset requires explicit confirmation, clears only TEST data and restores a clean initial state. The server must refuse reset and sample-data operations in LIVE, including direct requests. Validate the target database and environment before destructive operations; record reset outcome in a separate operational log. Provide instructions for initial administrator setup after reset.</p><p>Use the companion Stage 1 UAT workbook to record release version, test results, defects and approval. Before every live release: run automated tests, deploy to TEST, exercise new and regression cases, resolve financial/security defects, obtain user acceptance, take a SQLite-consistent live backup and deploy the approved build with migrations. Verify live smoke tests and retain a recovery path. Automated backups and full administration remain Stage 5. Both environments use the same versioned schema; no new financial tables are required.</p><footer>Family Budget • Design documentation • 1 January 2027</footer></body></html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en-AU"><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/><title>family budget roadmap v2</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#172b3a;max-width:1000px;margin:40px auto;padding:0 24px}h1{font-size:2.1rem;color:#123c55;line-height:1.2;border-bottom:3px solid #167d88;padding-bottom:16px}h2{color:#123c55;margin-top:2em;border-bottom:1px solid #dce5e9}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{padding:10px;text-align:left;vertical-align:top;border:1px solid #dce5e9}th{background:#123c55;color:white}tr:nth-child(even){background:#f3f7f8}code{background:#edf2f4;overflow-wrap:anywhere}footer{margin-top:40px;border-top:1px solid #ddd;color:#536675;font-size:.85rem}@media print{body{margin:0;font-size:11pt}tr{break-inside:avoid}h2{break-after:avoid}}</style><body><h1>Family Budget — Staged development roadmap</h1>
+<p><strong>Version 2.1 | 1 January 2027 | Six-stage roadmap approved</strong></p>
+<p>Each stage requires a detailed design, versioned migration, automated tests, user acceptance and a recoverable release. No later-stage feature is required to finish Stage 1.</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Scope</th>
+<th>Release acceptance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 — Core budgeting</td>
+<td>Login, years, categories, monthly Budget/Actual/Variation, rollover, revisions, contingency, manual entries, basic historical Excel migration, responsive UI</td>
+<td>Monthly and annual figures reconcile to approved source; original budgets preserved; manual entries counted once; secure deployment works</td>
+</tr>
+<tr>
+<td>2 — Accounts</td>
+<td>Bank/card accounts, opening/running balances, CSV profiles, supplier rules, splits, transfers, refunds, duplicate review, search, reconciliation, historical ledger migration</td>
+<td>Card payment and internal transfer do not double-count; split totals match; reconciliation locks; historical summaries replaced only after review</td>
+</tr>
+<tr>
+<td>3 — Planning</td>
+<td>Recurring and one-off planned items, matching, monthly projections, daily cash flow, 30/60/90/180/365-day horizons, thresholds</td>
+<td>Matched plans counted once; forecast lows and threshold dates correct</td>
+</tr>
+<tr>
+<td>4 — Analysis</td>
+<td>Custom dashboard, charts, year comparison, advanced filters, manual XLSX/CSV/PDF reports, themes</td>
+<td>Filtered totals agree with ledger and budget; layout preferences persist</td>
+</tr>
+<tr>
+<td>5 — Operations</td>
+<td>Daily local/external backups, retention, notifications, web/CLI restore, diagnostics, manual SQLite maintenance, installer, update/rollback</td>
+<td>Restore drill succeeds; failures alert; update rollback tested; both installation paths documented</td>
+</tr>
+<tr>
+<td>6 — Refinement</td>
+<td>Attachments, online-only PWA, Home Screen, mobile optimisation, performance and usability</td>
+<td>Authenticated attachments included in recovery bundles; no offline financial cache; mobile acceptance tests pass</td>
+</tr>
+</tbody>
+</table>
+<h2>Foundations from Stage 1</h2>
+<p>Go, SQLite, versioned migrations, integer cents, authentication, audit, automated tests, Git, systemd, Tailscale, basic manual consistent backups and minimal deployment instructions. Full automated installer and backup UI remain Stage 5. Existing Proxmox backups supplement, not replace, SQLite-consistent copies.</p>
+<h2>Release gates and dependencies</h2>
+<p>Stages are sequential by default. Before each stage, approve its detailed specification and migration, test upgrade on a copy of the prior database, take a consistent safety backup, run regression tests and obtain user acceptance. Do not deploy with unresolved financial discrepancies. Stage 2 must preserve Stage 1 manual entries and explicitly match or replace overlapping historical summaries; no automatic conversion into bank transactions. Stage 3 depends on reliable account balances. Stage 4 depends on stable financial reporting. Stage 6 extends Stage 5 recovery bundles to include attachments.</p>
+<h2>Scope control</h2>
+<p>New features go into the master specification and a named future stage, not the current release without explicit approval. Exclusions from the master remain exclusions. Stage 1 design is a review draft; roadmap approval is not approval to start coding. No delivery dates or effort estimates have been assumed.</p>
+<h2>Test and live environments — approved Stage 1 addition</h2><p>Maintain separate TEST and LIVE instances of the same application, initially in the same Debian LXC if resources permit. Each has its own systemd service, port, private HTTPS URL, database, session secrets, credentials and storage directory. Use separate restricted service users and filesystem permissions so TEST cannot write LIVE data. Environment identity is protected deployment configuration, not a web preference. TEST displays a permanent prominent banner on every screen; LIVE is clearly identified. Never copy real data into TEST by default.</p><p>TEST supports creating a blank budget, loading deterministic fictitious sample data and importing a workbook copy using the normal migration workflow. Sample data must not overwrite existing records silently. A test-only reset requires explicit confirmation, clears only TEST data and restores a clean initial state. The server must refuse reset and sample-data operations in LIVE, including direct requests. Validate the target database and environment before destructive operations; record reset outcome in a separate operational log. Provide instructions for initial administrator setup after reset.</p><p>Use the companion Stage 1 UAT workbook to record release version, test results, defects and approval. Before every live release: run automated tests, deploy to TEST, exercise new and regression cases, resolve financial/security defects, obtain user acceptance, take a SQLite-consistent live backup and deploy the approved build with migrations. Verify live smoke tests and retain a recovery path. Automated backups and full administration remain Stage 5. Both environments use the same versioned schema; no new financial tables are required.</p><p>Stage 1 release gate now includes test/live isolation, repeatable sample/reset workflow and completed UAT. Every later stage must pass its own UAT plus relevant regression tests in TEST before LIVE deployment.</p><footer>Family Budget • Design documentation • 1 January 2027</footer></body></html>
