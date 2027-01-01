@@ -7,6 +7,12 @@
 *.sqlite3-*
 
 # Financial data and backups
+# Existing tracked examples stay tracked. Keep populated copies outside Git.
+*.[xX][lL][sS]
+*.[xX][lL][sS][xXmM]
+*.[cC][sS][vV]
+*.bak
+*.backup
 /data/
 /backups/
 /imports/
@@ -22,6 +28,7 @@
 *.key
 
 # Go build output
+/family-budget
 /bin/
 /build/
 /dist/
