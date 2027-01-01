@@ -16,11 +16,14 @@ import (
 //go:embed setup.html
 var setupHTML string
 
-var setupView = template.Must(template.New("setup").Parse(setupHTML))
+//go:embed navigation.html
+var navigationHTML string
+
+var setupView = template.Must(template.New("setup").Parse(navigationHTML + setupHTML))
 
 type setupPage struct {
 	Env, Logout, YearsToken, CategoriesToken string
-	ShowCategories                           bool
+	Active                                   string
 	YearInput                                string
 	Starter                                  bool
 	Years                                    []int
@@ -37,16 +40,19 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request, token string) {
 	p := setupPage{
 		Env: s.env, Logout: s.auth.FormToken("/logout", token),
 		YearsToken: s.auth.FormToken("/years", token), CategoriesToken: s.auth.FormToken("/categories", token),
-		ShowCategories: r.URL.Path == "/categories",
-		Starter:        true,
-		Editor:         categories.Category{Kind: finance.Expense, Order: 10},
+		Active:  "years",
+		Starter: true,
+		Editor:  categories.Category{Kind: finance.Expense, Order: 10},
+	}
+	if r.URL.Path == "/categories" {
+		p.Active = "categories"
 	}
 	ctx := r.Context()
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
 		var err error
 		redirect := "/categories"
-		if p.ShowCategories {
+		if p.Active == "categories" {
 			err = s.saveCategory(r, &p.Editor)
 		} else {
 			p.YearInput = r.PostForm.Get("year")
@@ -78,7 +84,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request, token string) {
 		s.reject(w, http.StatusInternalServerError)
 		return
 	}
-	if p.ShowCategories {
+	if p.Active == "categories" {
 		if !p.prepareEditor(r) {
 			s.reject(w, http.StatusNotFound)
 			return

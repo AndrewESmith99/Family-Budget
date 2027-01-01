@@ -4,9 +4,9 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M06 — Calendar years and categories.** The protected home page lets you
-create and select years and manage the shared category hierarchy. Monthly
-budget entry and publication follow in M07. No service has been deployed.
+**M07 — Original budget.** Create a calendar year, manage categories, save
+and review a full year of monthly amounts and publish revision 0. Published
+originals are read-only. Revisions follow in M08. No service has been deployed.
 
 ## Check the configuration
 
@@ -142,6 +142,12 @@ On **Categories** (`/categories`), changes apply across all years.
 - Only active categories with no children can receive new amounts. Archived
   children still count as children. Move or archive active children before
   archiving their parent. Archiving keeps historical amounts and their totals.
+- **Owner decision for M07** — Archiving is blocked if any saved draft has
+  a non-zero amount for the category. The message identifies the first
+  affected year. Set the amounts to zero and save each affected draft.
+  Confirming the archive removes this category's zero entries from every
+  draft and records each removal in the same transaction. Published budgets
+  and Actuals retain their records.
 - **Owner decision for M06** — Keep a used leaf intact. Choose **Edit** on
   that category, then **create a separate parent**. Enter a new name and
   save it, then add children under the new category. The form copies the
@@ -152,11 +158,36 @@ On **Categories** (`/categories`), changes apply across all years.
   historical variations and source selections. Renaming or reordering an
   active category retains its identifier and is audited.
 
+## Original budget
+
+1. On **Years**, select the year and choose **Open original budget**.
+   The grid at `/years/2027/budget`, for example, covers January to December
+   2027. Scroll across for later months and the annual column.
+2. Enter AUD amounts for each active leaf category. New manual budget rows
+   start at a visible `0.00`. Leave that value for months with no allocation.
+   Blank fields, negatives and fractions of a cent are rejected. Add at least
+   one active leaf before saving. Parent rows are calculated automatically.
+3. Choose **Save draft and review** to store all twelve months and refresh
+   totals. Until then, totals show the last saved values. You can leave and
+   return to the saved draft. Choose **Edit draft** to make further changes.
+4. Check monthly and annual income, expenses and surplus. The cash-flow
+   reserve is shown separately. Choose **Publish original budget** only
+   when the figures are final. This locks revision 0 and records the reason
+   `Original budget`. The year now opens in read-only mode.
+
+Saving and publishing are separate transactions. The server compares the
+reviewed version, category hierarchy and amounts against the database in each
+write transaction. If another tab has changed them, reload and review the
+latest figures before resubmitting. Publication checks the full active leaf
+set and all twelve months again. A category added later appears in open drafts
+and must be saved before publication. Published grids show only their stored
+categories and ancestors, including archived entries. Names and display order
+follow the shared category list.
+
 Run `go test ./internal/budget ./internal/categories ./internal/httpserver`
-for setup, hierarchy and form checks. The rollup tests include archived
-history and verify that each leaf contributes once to each ancestor.
-Manual checks UAT-006, UAT-007 and UAT-020 remain open. The budget grid and
-publication workflow are still needed for full acceptance.
+for setup, hierarchy, budget and form checks. Tests use synthetic data,
+including the January 2027 acceptance figures. Manual UAT-006 to UAT-009 and
+UAT-020 still require a provisioned TEST instance and browser checks.
 
 ## Audit and transaction handling
 

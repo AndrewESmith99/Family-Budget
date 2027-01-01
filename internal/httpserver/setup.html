@@ -3,32 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .ShowCategories}}Categories{{else}}Calendar years{{end}} · Family Budget · {{.Env}}</title>
+  <title>{{if eq .Active "categories"}}Categories{{else}}Calendar years{{end}} · Family Budget · {{.Env}}</title>
   <link rel="stylesheet" href="/account.css">
 </head>
 <body>
   <header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header>
   <main class="workspace">
-    <div class="topline">
-      <div class="brand">
-        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="currentColor"/>
-          <path d="M7 15 16 7 25 15M10 14V24H22V14M14 24V18H18V24" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
-        </svg>
-        Family Budget
-      </div>
-      <nav aria-label="Main">
-        <a href="/" {{if not .ShowCategories}}aria-current="page"{{end}}>Years</a>
-        <a href="/categories" {{if .ShowCategories}}aria-current="page"{{end}}>Categories</a>
-        <a href="/settings">Account</a>
-        <form action="/logout" method="post">
-          <input type="hidden" name="csrf" value="{{.Logout}}">
-          <button class="link">Sign out</button>
-        </form>
-      </nav>
-    </div>
+    {{template "navigation" .}}
     {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
-    {{if .ShowCategories}}
+    {{if eq .Active "categories"}}
     <h1>Categories</h1>
     <p>Categories are shared across all years. Lower display numbers appear first within a group.</p>
     <div class="columns">
@@ -65,7 +48,8 @@
         <a class="cancel" href="/categories">Cancel editing</a>
         <details>
           <summary>Archive category</summary>
-          <p>Archive {{.Original.Path}}? Its history will be retained. New entries will be blocked.</p>
+          <p>Archive {{.Original.Path}}? Published budgets and Actuals stay intact. New entries will be blocked.</p>
+          <p>Set any draft amounts to zero first. Archiving removes the zero entries from drafts and records the change.</p>
           <form action="/categories" method="post">
             <input type="hidden" name="csrf" value="{{.CategoriesToken}}">
             <input type="hidden" name="action" value="archive">
@@ -123,6 +107,7 @@
         <h2>{{.Selected}} budget</h2>
         <p>01/01/{{.Selected}} – 31/12/{{.Selected}}</p>
         <p>Active categories available for amounts <strong>{{.Leaves}}</strong></p>
+        <a class="open-budget" href="/years/{{.Selected}}/budget">Open original budget</a>
         <a class="cancel" href="/categories">Manage categories</a>
         {{else}}
         <h2>Start your budget</h2>

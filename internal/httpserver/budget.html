@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Year}} original budget · Family Budget · {{.Env}}</title>
+  <link rel="stylesheet" href="/account.css">
+</head>
+<body>
+  <header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header>
+  <main class="workspace budget">
+    {{template "navigation" .}}
+    <a class="cancel" href="/years?year={{.Year}}">← {{.Year}} overview</a>
+    <div class="budget-title">
+      <h1>{{.Year}} original budget</h1>
+      <strong>{{if .Published}}Published{{else if .Review}}Review draft{{else}}Draft{{end}} · Revision 0</strong>
+    </div>
+    <p>01/01/{{.Year}} – 31/12/{{.Year}} · AUD</p>
+    {{if .Message}}
+    <p role="alert">{{.Message}}
+      {{if .Invalid}}<a href="#{{.Invalid}}">Go to amount</a>{{else}}<a href="{{.Path}}">Reload budget</a>{{end}}
+    </p>
+    {{end}}
+    <dl class="summary">
+      <div><dt>Annual income</dt><dd>{{.Income.Annual.AUD}}</dd></div>
+      <div><dt>Annual expenses</dt><dd>{{.Expenses.Annual.AUD}}</dd></div>
+      <div><dt>Annual surplus</dt><dd>{{.Surplus.Annual.AUD}}</dd></div>
+    </dl>
+    {{$editing := and (not .Published) (not .Review)}}
+    {{if .Published}}
+    <p>This published original is read-only. Archived categories retain their amounts.</p>
+    {{else if .Review}}
+    <p>Check the saved amounts and totals before publishing. The original budget will be locked.</p>
+    {{else if .Rows}}
+    <p>Enter monthly amounts in dollars. Use 0 for no budget. Totals show the saved draft and update when you save.</p>
+    {{else}}
+    <p><a href="/categories">Add a category</a> to start entering monthly amounts.</p>
+    {{end}}
+    <p id="scroll-help">Scroll across for later months and annual totals. The reserve applies only to cash-flow planning.</p>
+    <form action="{{.Path}}" method="post">
+      {{if not .Published}}<input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="stamp" value="{{.Stamp}}">{{end}}
+      <div class="sheet" role="region" aria-label="Monthly budget" aria-describedby="scroll-help" tabindex="0">
+        <table aria-label="{{.Year}} original budget in Australian dollars">
+          <thead><tr>
+            <th scope="col">Category</th>
+            {{range .Months}}<th scope="col">{{.}}</th>{{end}}
+            <th scope="col">Annual</th>
+          </tr></thead>
+          <tbody>
+          {{$kind := ""}}
+          {{range $row := .Rows}}
+            {{if ne .Kind $kind}}
+              <tr class="group"><th scope="row">{{if eq .Kind "income"}}Income{{else}}Expenses{{end}}</th><td colspan="13"></td></tr>
+              {{$kind = .Kind}}
+            {{end}}
+            <tr {{if not .Leaf}}class="parent"{{end}}>
+              <th scope="row">{{.Path}}{{if .ArchivedAt}} <small>Archived</small>{{end}}</th>
+              {{range $i, $amount := .Months}}
+              <td>
+                {{if and $editing $row.Leaf}}
+                  {{$key := field $row.ID $i}}
+                  <input type="text" inputmode="decimal" required autocomplete="off"
+                    aria-label="{{$row.Path}} · {{index $.Months $i}} · AUD"
+                    id="{{$key}}" name="{{$key}}" value="{{$.Value $key $amount}}"
+                    {{if eq $.Invalid $key}}aria-invalid="true"{{end}}>
+                {{else}}{{$amount.AUD}}{{end}}
+              </td>
+              {{end}}
+              <td>{{.Annual.AUD}}</td>
+            </tr>
+          {{end}}
+          </tbody>
+          <tfoot>
+            {{range .Totals}}
+            <tr><th scope="row">{{.Name}}</th>
+              {{range .Months}}<td>{{.AUD}}</td>{{end}}
+              <td>{{.Annual.AUD}}</td>
+            </tr>
+            {{end}}
+          </tfoot>
+        </table>
+      </div>
+      {{if and .Rows (not .Published)}}
+      <div class="budget-actions">
+        {{if .Review}}
+        <a href="{{.Path}}">Edit draft</a>
+        <button name="action" value="publish">Publish original budget</button>
+        {{else}}
+        <button name="action" value="save">Save draft and review</button>
+        {{end}}
+      </div>
+      {{end}}
+    </form>
+  </main>
+</body>
+</html>

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -242,10 +243,10 @@ func validate(list []Category, c Category) (Category, error) {
 }
 
 func Archive(ctx context.Context, db *sql.DB, id int64) error {
-	return audit.Change(ctx, db, func(tx audit.Tx) (audit.Event, error) {
+	return audit.Changes(ctx, db, func(tx audit.Tx) ([]audit.Event, error) {
 		list, err := List(ctx, tx)
 		if err != nil {
-			return audit.Event{}, err
+			return nil, err
 		}
 		var old Category
 		for _, c := range list {
@@ -253,16 +254,57 @@ func Archive(ctx context.Context, db *sql.DB, id int64) error {
 				old = c
 			}
 			if c.ParentID == id && c.ArchivedAt == "" {
-				return audit.Event{}, ErrParent
+				return nil, ErrParent
 			}
 		}
 		if old.ID == 0 || old.ArchivedAt != "" {
-			return audit.Event{}, ErrMissing
+			return nil, ErrMissing
+		}
+		events, err := clearDraftZeros(ctx, tx, id)
+		if err != nil {
+			return nil, err
 		}
 		archived := old
 		archived.ArchivedAt = time.Now().UTC().Format(time.RFC3339)
-		return update(ctx, tx, old, archived, "archive")
+		event, err := update(ctx, tx, old, archived, "archive")
+		return append(events, event), err
 	})
+}
+
+// Check all drafts before removing any rows. Published snapshots are excluded
+// from both the check and the deletion, even when the amount is zero.
+func clearDraftZeros(ctx context.Context, tx audit.Tx, id int64) ([]audit.Event, error) {
+	var year int
+	err := tx.QueryRowContext(ctx, `SELECT v.year FROM budget_amounts a
+		JOIN budget_versions v ON v.id=a.version_id
+		WHERE a.category_id=? AND v.status='draft' AND a.cents<>0 ORDER BY v.year LIMIT 1`, id).Scan(&year)
+	if err == nil {
+		return nil, ValidationError(fmt.Sprintf("Set this category’s amounts to zero in the %d draft and save it before archiving.", year))
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `DELETE FROM budget_amounts WHERE category_id=? AND cents=0
+		AND version_id IN (SELECT id FROM budget_versions WHERE status='draft')
+		RETURNING version_id,month`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []audit.Event
+	for rows.Next() {
+		var version int64
+		var month int
+		if err := rows.Scan(&version, &month); err != nil {
+			return nil, err
+		}
+		events = append(events, audit.Event{
+			EntityType: "budget_amounts", EntityID: fmt.Sprintf("%d:%d:%d", version, id, month),
+			Action: "delete", Reason: "Category archived",
+			Before: audit.Fields{"version_id": version, "category_id": id, "month": month, "cents": 0},
+		})
+	}
+	return events, rows.Err()
 }
 
 func update(ctx context.Context, tx audit.Tx, old, c Category, action string) (audit.Event, error) {

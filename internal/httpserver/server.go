@@ -93,6 +93,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && !s.validForm(w, r, token) {
 		return
 	}
+	if year, ok := budgetYear(r.URL.Path); ok {
+		s.originalBudget(w, r, token, year)
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /", "GET /years", "POST /years", "GET /categories", "POST /categories":
 		s.setup(w, r, token)
@@ -171,7 +175,12 @@ func (s *server) validForm(w http.ResponseWriter, r *http.Request, token string)
 		s.reject(w, http.StatusForbidden)
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	limit := int64(16 << 10)
+	if _, ok := budgetYear(r.URL.Path); ok {
+		// A full year submits twelve fields per leaf, including explicit zeros.
+		limit = 512 << 10
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := r.ParseForm(); err != nil {
 		s.reject(w, http.StatusBadRequest)
 		return false

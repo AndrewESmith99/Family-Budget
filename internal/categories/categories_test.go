@@ -157,6 +157,13 @@ func TestPreserveUsedLeavesAndTheirAncestors(t *testing.T) {
 			if err := Save(ctx, db, Category{Name: "New", Kind: finance.Expense, ParentID: 6}); err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "draft amount" {
+				var validation ValidationError
+				if err := Archive(ctx, db, 3); !errors.As(err, &validation) {
+					t.Fatalf("expected non-zero draft to block archival, got %v", err)
+				}
+				return
+			}
 			if err := Archive(ctx, db, 3); err != nil {
 				t.Fatal(err)
 			}
