@@ -17,7 +17,7 @@ func checkPage(t *testing.T, res *http.Response, parts ...string) {
 	}
 	for _, part := range parts {
 		if !strings.Contains(string(data), part) {
-			t.Errorf("page is missing %q", part)
+			t.Errorf("page is missing %q in %s", part, data)
 		}
 	}
 }

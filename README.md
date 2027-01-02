@@ -4,9 +4,10 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M08 — Budget revisions.** Save and publish revision 0, create sequential
+**M09 — Budget rollover.** Save and publish revision 0, create sequential
 revisions from the latest published snapshot, select earlier versions and
-discard abandoned drafts. No service has been deployed.
+discard abandoned drafts. Preview unchanged, percentage-adjusted and blank
+rollovers before creating the next calendar year. No service has been deployed.
 
 ## Check the configuration
 
@@ -193,6 +194,17 @@ save and review them, then publish. Each published version remains selectable
 and immutable. Only one draft may be open for a year. An abandoned draft can
 be discarded, with its deletion recorded in the audit history. Revision
 reasons are required and limited to 500 characters.
+
+### Roll a budget into a new year
+
+Choose **Rollover** from the year home. Select a published year and revision,
+enter a different unused target year, and choose **Copy unchanged**, **Apply
+percentage**, or **Blank amounts**. Percentage changes apply independently
+to every monthly income and expense leaf amount using exact decimal
+arithmetic, rounded half-up to cents. The preview shows category count and
+annual income and expenses. Confirm to create the target year and revision 0
+draft with its amounts in one transaction. The source stays unchanged.
+Duplicate targets and percentage decreases greater than 100% are rejected.
 
 Run `go test ./internal/budget ./internal/categories ./internal/httpserver`
 for setup, hierarchy, budget and form checks. Tests use synthetic data,

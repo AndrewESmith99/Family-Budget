@@ -93,6 +93,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && !s.validForm(w, r, token) {
 		return
 	}
+	if r.URL.Path == "/rollover" {
+		s.rollover(w, r, token)
+		return
+	}
 	if year, ok := budgetYear(r.URL.Path); ok {
 		s.originalBudget(w, r, token, year)
 		return

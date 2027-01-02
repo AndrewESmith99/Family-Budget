@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en-AU">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budget rollover · Family Budget · {{.Env}}</title><link rel="stylesheet" href="/account.css"></head>
+<body><header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header><main class="workspace">
+{{template "navigation" .}}
+<a class="cancel" href="/">← Years</a>
+<h1>Rollover budget</h1>
+<p>Review the new year before creating its revision 0 draft.</p>
+{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+<form action="/rollover" method="post">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Published source
+<select name="source">{{range .Sources}}<option value="{{.Year}}:{{.Revision}}" {{if eq $.Source (sourceKey .Year .Revision)}}selected{{end}}>{{.Year}} · Revision {{.Revision}}</option>{{end}}</select></label>
+<label>New calendar year<input type="number" name="target" min="1900" max="2200" value="{{.Target}}" required></label>
+<label>Rollover method<select name="mode">
+<option value="unchanged" {{if eq .Mode "unchanged"}}selected{{end}}>Copy unchanged</option>
+<option value="adjusted" {{if eq .Mode "adjusted"}}selected{{end}}>Apply percentage</option>
+<option value="blank" {{if eq .Mode "blank"}}selected{{end}}>Blank amounts</option>
+</select></label>
+<label>Percentage<input name="percent" inputmode="decimal" value="{{.Percent}}" placeholder="10"></label>
+<button name="action" value="preview">Preview</button>
+{{if .Preview}}<h2>Preview · {{.Target}}</h2><p>{{.Rows}} categories · Income {{.Income}} · Expenses {{.Expenses}}</p>
+<input type="hidden" name="confirm" value="{{.Token}}">
+<button name="action" value="confirm">Create year and draft</button>{{end}}
+</form></main></body></html>
