@@ -797,12 +797,14 @@ Destructive isolation testing must use disposable LIVE-configured instances cont
 | Excel migration design | Suitable for planning, populated source required for final reconciliation |
 | Architecture | Recommended |
 | Milestone planning | Complete |
-| Implementation authorisation | Awaiting approval |
+| Implementation authorisation | Stage 1 approved; M01–M14 implementation is complete and M15 release preparation is underway |
 | LIVE deployment | Not authorised |
 
 ## 10. Decisions requiring your approval
 
-You can replace *Pending* below with your decision or reply in chat using the decision numbers. Recommendations are proposals. All eight decisions remain open.
+The user's responses below resolve the eight planning decisions. Decision 6's
+separate migration 002 SQL proposal was subsequently approved in chat before
+being added to the executable migration sequence.
 
 ### Decision 1 — Contingency calculation
 
@@ -845,7 +847,7 @@ You can replace *Pending* below with your decision or reply in chat using the de
 
 **Recommendation.** Preserve migration 001 unchanged and authorise preparation of a separate migration 002 proposal covering historical immutability, duplicate imports and publication safeguards. The SQL changes would be presented separately for review before application.
 
-**Your response** — proceed with recommendation
+**Your response** — the separate migration 002 proposal was approved for implementation on 02/01/2027
 
 ### Decision 7 — Architecture
 
@@ -863,14 +865,14 @@ The following components make up the proposed architecture.
 
 ### Decision 8 — Development sequence
 
-The proposed 15-milestone Stage 1 plan begins with M01 after Git repository status has been confirmed. Please indicate whether you approve the sequence and whether you authorise starting M01.
+The proposed 15-milestone Stage 1 plan begins with M01 after Git repository status has been confirmed.
 
-**Your response** — Git repository status is now confirmed and configured. I approve the sequence and authorize starting M01
+**Your response** — Git repository status is confirmed and configured. The sequence is approved and M01 was authorised.
 
 ### Final recommendation
 
-The supplied database provides a sound foundation, and the existing spreadsheet offers a useful reference for the interface and migration process. The most important outstanding decision is how to calculate contingency. It affects household budget totals and should be settled before financial code is written.
-
-The contingency is 10% of total expenses only applies to cashflow budgetting only. 
-
-**Planning and assessment are complete. Implementation awaits explicit authorisation. LIVE deployment requires separate approval.**
+The approved financial rules are recorded in the responses above: contingency is
+10% of total expenses for cash-flow budgeting only, calculated monthly with
+half-up cent rounding. Stage 1 implementation is authorised and underway. TEST
+deployment and UAT remain release work; LIVE deployment requires separate
+explicit approval.

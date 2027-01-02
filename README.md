@@ -30,6 +30,12 @@ sample, an explicit TEST-only reset command, separate process locks for serving
 and maintenance, and a private TEST operations log. Direct reset requests are
 rejected. No configured TEST or LIVE service has been changed.
 
+**M15 — Release and recovery preparation.** Add a systemd template, a separate
+explicitly confirmed LIVE schema-migration command and the manual SQLite
+backup/restore runbook. The automated release checks pass, but no TEST service
+has been provisioned and the 31-case browser UAT has not been run. LIVE remains
+unauthorised.
+
 ## Check the configuration
 
 Use Go 1.26 or a compatible newer version with CGO enabled and a C compiler.
@@ -53,15 +59,15 @@ The process requires an explicit, case-sensitive `FAMILY_BUDGET_ENV`. Missing
 or invalid values cause a non-zero exit. A single setting selects both the
 loopback address and the storage directory to avoid mixing environments.
 
-| Profile | Planned local listener | Planned storage |
+| Profile | Local listener | Storage |
 |---|---|---|
 | TEST | `127.0.0.1:8081` | `/var/lib/family-budget-test` |
 | LIVE | `127.0.0.1:8082` | `/var/lib/family-budget-live` |
 
-These profiles use the proposed locations from the assessment. The
-`check-config` command only reports the selection. Separate service accounts, filesystem permissions,
-HTTPS hostnames, credentials and database isolation still require deployment
-and UAT. Keep environment selection in protected deployment configuration.
+The `check-config` command only reports the selection. Separate service
+accounts, filesystem permissions, HTTPS hostnames and credentials still require
+provisioning and UAT. Keep environment selection in protected deployment
+configuration.
 
 ## Initialise the TEST database
 
@@ -143,6 +149,21 @@ with `https` on HTTPS requests and restrict access to trusted clients.
 Use distinct TEST and LIVE hostnames, service users, databases and secrets.
 Do not publish the listener or expose the proxy to the public internet.
 Plain HTTP browser access is rejected.
+
+`deploy/family-budget@.service` is a systemd template for separate `test` and
+`live` instances. Provision the matching `family-budget-test` and
+`family-budget-live` service accounts, install the unit, and create private
+`/etc/family-budget/test.env` and `live.env` files. Each file must set the exact
+environment (`TEST` or `LIVE`), its own HTTPS origin and a unique 32-byte
+session key. Protect both files with mode `0600`. The unit runs as the matching
+service account and gives it a private state directory.
+
+Migrate TEST with `FAMILY_BUDGET_ENV=TEST ./bin/family-budget migrate` before
+starting the TEST unit. LIVE schema migration is a separate explicit command:
+`FAMILY_BUDGET_ENV=LIVE ./bin/family-budget migrate-live --confirm LIVE`.
+It only updates the database schema. Use it only after a reviewed release,
+verified backup and explicit LIVE approval; it does not start or deploy a
+service.
 
 Visit `/login` through that private origin. The private pages and login forms
 require cookies. Use **Account** at `/settings` to change your password.
@@ -342,6 +363,13 @@ The cleared example and blank UAT workbook are already tracked. Git ignores
 new spreadsheets and CSVs, but changes to tracked files remain visible to Git.
 Keep populated workbooks, completed UAT records, databases, backups and secrets
 outside the repository. Review the staged diff before every commit.
+
+## Manual backup and recovery
+
+Follow the [Stage 1 manual backup and recovery procedure](docs/manual_backup_recovery.md)
+before a LIVE migration or release. It uses Python's standard SQLite backup API,
+validates integrity and foreign keys, and keeps imported source workbooks with
+their database. Automated backups remain a Stage 5 feature.
 
 ## Stage 1 decisions
 

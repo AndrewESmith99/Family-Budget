@@ -1,0 +1,30 @@
+[Unit]
+Description=Family Budget (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=family-budget-%i
+Group=family-budget-%i
+WorkingDirectory=/opt/family-budget
+EnvironmentFile=/etc/family-budget/%i.env
+StateDirectory=family-budget-%i
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/family-budget/bin/family-budget serve
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

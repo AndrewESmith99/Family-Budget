@@ -29,8 +29,9 @@ func main() {
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 || (args[0] == "create-admin" && len(args) != 2) ||
 		((args[0] == "test-reset" || args[0] == "test-sample") && (len(args) != 3 || args[1] != "--confirm" || args[2] != "TEST")) ||
-		(args[0] != "create-admin" && args[0] != "test-reset" && args[0] != "test-sample" && len(args) != 1) {
-		return errors.New("usage: family-budget check-config | migrate | create-admin USERNAME | serve | test-sample --confirm TEST | test-reset --confirm TEST")
+		(args[0] == "migrate-live" && (len(args) != 3 || args[1] != "--confirm" || args[2] != "LIVE")) ||
+		(args[0] != "create-admin" && args[0] != "test-reset" && args[0] != "test-sample" && args[0] != "migrate-live" && len(args) != 1) {
+		return errors.New("usage: family-budget check-config | migrate | migrate-live --confirm LIVE | create-admin USERNAME | serve | test-sample --confirm TEST | test-reset --confirm TEST")
 	}
 
 	cfg, err := config.ForEnvironment(os.Getenv("FAMILY_BUDGET_ENV"))
@@ -46,6 +47,8 @@ func run(args []string, out io.Writer) error {
 		return err
 	case "migrate":
 		return migrate(ctx, cfg, out)
+	case "migrate-live":
+		return migrateLive(ctx, cfg, out)
 	case "test-reset":
 		return resetTest(ctx, cfg, out)
 	case "test-sample":
@@ -72,6 +75,19 @@ func migrate(ctx context.Context, cfg config.Config, out io.Writer) error {
 	if cfg.Environment != "TEST" {
 		return errors.New("migration is currently available only in TEST")
 	}
+	return migrateEnvironment(ctx, cfg, out)
+}
+
+// migrateLive is a separate command with an explicit LIVE confirmation. It
+// applies the versioned schema only; it never starts or deploys the service.
+func migrateLive(ctx context.Context, cfg config.Config, out io.Writer) error {
+	if cfg.Environment != "LIVE" {
+		return errors.New("LIVE migration requires FAMILY_BUDGET_ENV=LIVE")
+	}
+	return migrateEnvironment(ctx, cfg, out)
+}
+
+func migrateEnvironment(ctx context.Context, cfg config.Config, out io.Writer) error {
 	path, err := databasePath(cfg)
 	if err != nil {
 		return err
@@ -84,7 +100,7 @@ func migrate(ctx context.Context, cfg config.Config, out io.Writer) error {
 	if err := database.Migrate(ctx, path); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, "Family Budget TEST database is up to date")
+	_, err = fmt.Fprintf(out, "Family Budget %s database is up to date\n", cfg.Environment)
 	return err
 }
 

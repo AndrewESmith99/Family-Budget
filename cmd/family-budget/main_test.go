@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -50,6 +51,29 @@ func TestMigrateUsesOnlyTestDirectory(t *testing.T) {
 	if entries, err := os.ReadDir(live.DataDir); err != nil || len(entries) != 0 {
 		t.Fatalf("expected untouched disposable LIVE directory, got %v, %v", entries, err)
 	}
+}
+
+func TestLiveMigrationRequiresSeparateCommandAndConfirmation(t *testing.T) {
+	dir := t.TempDir()
+	var out strings.Builder
+	if err := migrate(context.Background(), config.Config{Environment: "LIVE", DataDir: dir}, &out); err == nil {
+		t.Fatal("ordinary migrate accepted LIVE")
+	}
+	if err := migrateLive(context.Background(), config.Config{Environment: "TEST", DataDir: dir}, &out); err == nil {
+		t.Fatal("LIVE migrate command accepted TEST")
+	}
+	if err := migrateLive(t.Context(), config.Config{Environment: "LIVE", DataDir: dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	db, err := database.Open(t.Context(), filepath.Join(dir, "family-budget.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err := db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&version); err != nil || version != 2 {
+		t.Fatalf("disposable LIVE-configured database version %d: %v", version, err)
+	}
+	db.Close()
 }
 
 func TestTestResetIsConfirmedLoggedAndDoesNotTouchLiveConfiguredDatabase(t *testing.T) {
@@ -175,6 +199,9 @@ func TestStartupRejectsInvalidInput(t *testing.T) {
 		{"TEST", []string{"test-reset", "--confirm", "LIVE"}},
 		{"LIVE", []string{"test-sample", "--confirm", "TEST"}},
 		{"LIVE", []string{"test-reset", "--confirm", "TEST"}},
+		{"TEST", []string{"migrate-live"}},
+		{"LIVE", []string{"migrate-live"}},
+		{"LIVE", []string{"migrate-live", "--confirm", "TEST"}},
 	} {
 		t.Setenv("FAMILY_BUDGET_ENV", tc.env)
 		var out strings.Builder
