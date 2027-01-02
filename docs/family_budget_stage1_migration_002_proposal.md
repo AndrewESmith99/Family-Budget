@@ -3,14 +3,15 @@
 **For review only.** [Decision 6](family_budget_stage1_assessment_and_plan_v2_1.md#decision-6--database-safeguards)
 authorises preparation of this proposal. [Migration 001](../migrations/family_budget_stage1_001.sql)
 remains unchanged. No executable migration has been added or applied. Review
-the SQL separately before applying any changes.
+the companion [proposal SQL](family_budget_stage1_migration_002_proposal.sql)
+separately before applying any changes.
 
 ## Proposed database protections
 
 | Area | Proposed change | Acceptance check with synthetic data |
 |---|---|---|
 | Historical evidence | Add triggers to reject updates and deletes on `historical_actuals` and `historical_variations`. Preserve the source rows when switching to manual mode. | Attempt to edit, delete and replace each kind of evidence. Verify the original values, source references and run IDs remain intact. |
-| Duplicate imports | Add a unique partial index on `migration_runs.sha256` for rows where `status = 'committed'`. Use a consistent lowercase digest representation. | Two previews can coexist. Committing the second identical workbook fails and leaves no additional financial rows. Failed or cancelled attempts permit a retry. |
+| Duplicate imports | Require a canonical lowercase SHA-256 when committing and add a unique partial index on `migration_runs.sha256` for rows where `status = 'committed'`. | Two previews can coexist. Committing the second identical workbook fails and leaves no additional financial rows. Failed or cancelled attempts permit a retry. |
 | Publication sequence | Require new versions to start as drafts. On publication, require revision 0 for the first publication and the next sequential revision thereafter. | Reject direct published inserts, skipped revisions and stale publication attempts. Preserve prior snapshots. |
 | Publication completeness | At publication, reject a snapshot with fewer than 12 distinct months for any category it contains. Check the full expected leaf set in the same service transaction. | Reject a missing December cell and a missing entire required category. Accept an explicit zero. |
 
@@ -22,6 +23,9 @@ the SQL separately before applying any changes.
   before finalising the publication check. Preserve earlier published budgets.
 - A unique hash catches identical files. Different workbooks covering the same
   year and cells still require mapping review and overlap checks.
+- Before applying this migration, preflight existing committed hashes for
+  lowercase 64-character hexadecimal form and duplicates. Any conflict must
+  stop the upgrade for explicit resolution; do not rewrite historic records.
 - Enable and verify foreign keys and recursive triggers on every SQLite
   connection. Avoid replacement operations on protected records. These settings
   belong in the connection setup and cannot be guaranteed by a migration alone.
