@@ -42,6 +42,7 @@
     <form action="/migration/preview" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="year" value="{{.Year}}">
+      <input type="hidden" name="expected_hash" value="{{.Preview.SHA256}}">
     {{range .Rows}}
     {{$row := .}}
     <details class="panel">
@@ -69,8 +70,26 @@
         <tbody>{{range .Preview.Issues}}<tr><th scope="row">{{.Kind}}</th><td>{{.Sheet}}</td><td>{{.Cell}}</td><td>{{.Message}}</td></tr>{{end}}</tbody>
       </table></div>
     </details>
-      <label>Re-upload workbook to preview changed mappings<input type="file" name="workbook" accept=".xlsx" required></label>
-      <button>Preview changed mappings</button>
+      <label>Re-upload the same workbook to confirm this mapping<input type="file" name="workbook" accept=".xlsx" required></label>
+      <button formaction="/migration/preview">Preview changed mappings</button>
+    </form>
+    <form action="/migration/commit" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{.CommitCSRF}}">
+      <input type="hidden" name="year" value="{{.Year}}">
+      <input type="hidden" name="expected_hash" value="{{.Preview.SHA256}}">
+      <h3>Confirm reviewed category mapping</h3>
+      {{range .Rows}}{{$row := .}}
+      <label>{{.Kind}} · {{.Name}}
+        <select name="map_{{.ExcelRow}}">
+          <option value="">Unmapped</option>
+          {{range .Candidates}}<option value="{{.ID}}" {{if eq .ID $row.CategoryID}}selected{{end}}>{{.Path}}</option>{{end}}
+        </select>
+      </label>
+      {{end}}
+      <label>Re-upload the same workbook<input type="file" name="workbook" accept=".xlsx" required></label>
+      <p>Import requires complete Budget and Actual values with no unmapped or duplicate categories. Review any source Variation or annual total discrepancies before confirming.</p>
+      <label><input type="checkbox" name="reviewed" value="yes"> I have reviewed the listed workbook discrepancies.</label>
+      <button>Import reviewed 2010 workbook</button>
     </form>
     {{end}}
   </main>

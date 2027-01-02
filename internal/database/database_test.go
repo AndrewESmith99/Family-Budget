@@ -60,7 +60,7 @@ func TestMigrateAndReopen(t *testing.T) {
 		t.Errorf("unexpected database permissions %o", info.Mode().Perm())
 	}
 	checkInt(t, db, "SELECT count(*) FROM pragma_table_list WHERE strict = 1", 14)
-	checkInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger'", 8)
+	checkInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger'", 16)
 	checkInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE type = 'view'", 2)
 	checkInt(t, db, "SELECT count(*) FROM pragma_foreign_key_check", 0)
 	checkInt(t, db, "SELECT integrity_check = 'ok' FROM pragma_integrity_check", 1)
@@ -75,9 +75,34 @@ func TestMigrateAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	db = openDatabase(t, path)
-	checkInt(t, db, "SELECT count(*) FROM schema_migrations", 1)
-	checkInt(t, db, "SELECT version FROM schema_migrations", 1)
+	checkInt(t, db, "SELECT count(*) FROM schema_migrations", 2)
+	checkInt(t, db, "SELECT max(version) FROM schema_migrations", 2)
 	checkInt(t, db, "SELECT cents FROM monthly_actual WHERE year=2027 AND month=1", 12000)
+}
+
+func TestMigration002UpgradesV1WithoutChangingExistingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "upgrade.sqlite3")
+	db, err := sql.Open(driverName, "file:"+path+"?_foreign_keys=on&_recursive_triggers=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(migrations.Scripts()[0]); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, db, `INSERT INTO financial_years VALUES(2027);
+		INSERT INTO categories(id,kind,name) VALUES(1,'expense','Synthetic');
+		INSERT INTO manual_actuals(entry_date,category_id,cents,description)
+		VALUES('2027-02-03',1,456,'Preserved test row')`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	db = openDatabase(t, path)
+	checkInt(t, db, "SELECT max(version) FROM schema_migrations", 2)
+	checkInt(t, db, "SELECT count(*) FROM manual_actuals WHERE cents=456", 1)
+	checkInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE name='historical_actuals_no_update'", 1)
 }
 
 func TestSQLiteCLICompatibility(t *testing.T) {
@@ -149,17 +174,17 @@ func TestMigrationFailureRollsBackAndStops(t *testing.T) {
 		`BEGIN IMMEDIATE;
 		 CREATE TABLE scratch(id INTEGER PRIMARY KEY);
 		 INSERT INTO financial_years VALUES(2028);
-		 INSERT INTO schema_migrations(version) VALUES(2);
+			 INSERT INTO schema_migrations(version) VALUES(3);
 		 INSERT INTO financial_years VALUES(2027);
 		 COMMIT;`,
 		"INSERT INTO financial_years VALUES(2029);")
 	err := checkSchema(t.Context(), db, scripts, true)
-	if err == nil || !strings.Contains(err.Error(), "migration 002") {
-		t.Fatalf("expected failure in second script, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "migration 003") {
+		t.Fatalf("expected failure in third script, got %v", err)
 	}
 	checkInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE name='scratch'", 0)
 	checkInt(t, db, "SELECT count(*) FROM financial_years", 1)
-	checkInt(t, db, "SELECT max(version) FROM schema_migrations", 1)
+	checkInt(t, db, "SELECT max(version) FROM schema_migrations", 2)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +193,8 @@ func TestMigrationFailureRollsBackAndStops(t *testing.T) {
 
 func TestRejectInvalidSchema(t *testing.T) {
 	for _, tc := range []struct{ name, change, reason string }{
-		{"newer", "INSERT INTO schema_migrations(version) VALUES(2)", "newer"},
-		{"gap", "INSERT INTO schema_migrations(version) VALUES(3)", "non-sequential"},
+		{"newer", "INSERT INTO schema_migrations(version) VALUES(3)", "newer"},
+		{"gap", "DELETE FROM schema_migrations WHERE version=1", "non-sequential"},
 		{"empty history", "DELETE FROM schema_migrations", "missing"},
 		{"unversioned", "DROP TABLE schema_migrations", "unrecognised"},
 		{"lost trigger", "DROP TRIGGER audit_no_delete", "differs"},

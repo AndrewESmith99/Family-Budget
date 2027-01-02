@@ -32,6 +32,7 @@ type actualRow struct {
 	Entries    []actuals.Entry
 	Total      finance.Cents
 	Historical bool
+	Switch     actuals.SourcePreview
 }
 
 func actualPeriod(path string) (int, bool) {
@@ -74,6 +75,15 @@ func (s *server) actual(w http.ResponseWriter, r *http.Request, session string, 
 				_, e = actuals.Create(r.Context(), s.db, actuals.Cell{Year: year, Month: month, CategoryID: cat}, r.PostForm.Get("date"), amount, r.PostForm.Get("description"), r.PostForm.Get("reason"))
 			}
 			err = e
+		case "switch-to-manual":
+			category, e := strconv.ParseInt(r.PostForm.Get("category"), 10, 64)
+			historical, historicalErr := strconv.ParseInt(r.PostForm.Get("historical_cents"), 10, 64)
+			manual, manualErr := strconv.ParseInt(r.PostForm.Get("manual_cents"), 10, 64)
+			if e != nil || historicalErr != nil || manualErr != nil {
+				err = actuals.ErrEntry
+			} else {
+				err = actuals.SwitchToManual(r.Context(), s.db, actuals.Cell{Year: year, Month: month, CategoryID: category}, actuals.SourcePreview{Historical: finance.Cents(historical), Manual: finance.Cents(manual)}, r.PostForm.Get("reason"))
+			}
 		case "edit":
 			amount, e := finance.ParseAUD(r.PostForm.Get("amount"))
 			if e == nil {
@@ -112,6 +122,13 @@ func (s *server) actual(w http.ResponseWriter, r *http.Request, session string, 
 		var mode string
 		e := s.db.QueryRowContext(r.Context(), "SELECT mode FROM actual_source WHERE year=? AND month=? AND category_id=?", year, month, cat.ID).Scan(&mode)
 		row.Historical = e == nil && mode == "historical"
+		if row.Historical {
+			row.Switch, err = actuals.PreviewManualSwitch(r.Context(), s.db, actuals.Cell{Year: year, Month: month, CategoryID: cat.ID})
+			if err != nil {
+				s.reject(w, 500)
+				return
+			}
+		}
 		p.Rows = append(p.Rows, row)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

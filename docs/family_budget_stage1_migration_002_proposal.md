@@ -1,10 +1,12 @@
 # Family Budget — Stage 1 migration 002 proposal
 
-**For review only.** [Decision 6](family_budget_stage1_assessment_and_plan_v2_1.md#decision-6--database-safeguards)
-authorises preparation of this proposal. [Migration 001](../migrations/family_budget_stage1_001.sql)
-remains unchanged. No executable migration has been added or applied. Review
-the companion [proposal SQL](family_budget_stage1_migration_002_proposal.sql)
-separately before applying any changes.
+**Approved for implementation.** The user approved [Decision 6](family_budget_stage1_assessment_and_plan_v2_1.md#decision-6--database-safeguards)
+on 02/01/2027. [Migration 001](../migrations/family_budget_stage1_001.sql)
+remains unchanged. The reviewed safeguards are now in the executable
+[migration 002](../migrations/family_budget_stage1_002.sql); the separate
+[proposal SQL](family_budget_stage1_migration_002_proposal.sql) remains as the
+review record. No TEST or LIVE deployment database has been migrated by this
+change.
 
 ## Proposed database protections
 

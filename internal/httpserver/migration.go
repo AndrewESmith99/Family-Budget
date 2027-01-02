@@ -41,24 +41,44 @@ type migrationRow struct {
 }
 
 type migrationPage struct {
-	Env, Active, Logout, CSRF, Filename, Message string
-	Year                                         int
-	HasPreview                                   bool
-	Preview                                      migration.Preview
-	Rows                                         []migrationRow
+	Env, Active, Logout, CSRF, CommitCSRF, Filename, Message string
+	Year                                                     int
+	HasPreview                                               bool
+	Preview                                                  migration.Preview
+	Rows                                                     []migrationRow
+	source                                                   []byte
 }
 
 func (s *server) migration(w http.ResponseWriter, r *http.Request, token string) {
-	p := migrationPage{Env: s.env, Active: "migration", Logout: s.auth.FormToken("/logout", token), CSRF: s.auth.FormToken("/migration/preview", token), Year: 2010}
+	p := migrationPage{Env: s.env, Active: "migration", Logout: s.auth.FormToken("/logout", token), CSRF: s.auth.FormToken("/migration/preview", token), CommitCSRF: s.auth.FormToken("/migration/commit", token), Year: 2010}
+	if r.URL.Query().Get("status") == "imported" {
+		p.Message = "Import completed. The source workbook is preserved in protected storage."
+	}
 	if r.Method == http.MethodPost {
 		var err error
 		p, err = s.previewWorkbook(r, token)
 		if err != nil {
 			p.Env, p.Active = s.env, "migration"
 			p.Logout, p.CSRF = s.auth.FormToken("/logout", token), s.auth.FormToken("/migration/preview", token)
+			p.CommitCSRF = s.auth.FormToken("/migration/commit", token)
 			p.Year = 2010
 			p.Message = err.Error()
 			s.writePage(w, migrationView, http.StatusUnprocessableEntity, p)
+			return
+		}
+		if r.URL.Path == "/migration/commit" {
+			if r.PostForm.Get("expected_hash") != p.Preview.SHA256 {
+				p.Message = "The workbook changed after preview; review the current file before importing."
+				s.writePage(w, migrationView, http.StatusUnprocessableEntity, p)
+				return
+			}
+			_, err = migration.Commit(r.Context(), s.db, s.dataDir, p.Filename, p.source, p.Preview, r.PostForm.Get("reviewed") == "yes")
+			if err != nil {
+				p.Message = err.Error()
+				s.writePage(w, migrationView, http.StatusUnprocessableEntity, p)
+				return
+			}
+			http.Redirect(w, r, "/migration?status=imported", http.StatusSeeOther)
 			return
 		}
 	}
@@ -66,7 +86,7 @@ func (s *server) migration(w http.ResponseWriter, r *http.Request, token string)
 }
 
 func (s *server) previewWorkbook(r *http.Request, token string) (migrationPage, error) {
-	page := migrationPage{Env: s.env, Active: "migration", Logout: s.auth.FormToken("/logout", token), CSRF: s.auth.FormToken("/migration/preview", token)}
+	page := migrationPage{Env: s.env, Active: "migration", Logout: s.auth.FormToken("/logout", token), CSRF: s.auth.FormToken("/migration/preview", token), CommitCSRF: s.auth.FormToken("/migration/commit", token)}
 	if len(r.PostForm["year"]) != 1 || r.PostForm.Get("year") != "2010" {
 		return page, errors.New("confirm 2010 for the Budget 10 and Actual 10 worksheets")
 	}
@@ -91,7 +111,7 @@ func (s *server) previewWorkbook(r *http.Request, token string) (migrationPage, 
 	mapping := make(map[int]int64)
 	for key, values := range r.PostForm {
 		if !strings.HasPrefix(key, "map_") {
-			if key != "csrf" && key != "year" && key != "workbook" {
+			if key != "csrf" && key != "year" && key != "workbook" && key != "expected_hash" && key != "reviewed" {
 				return page, errors.New("unexpected migration preview field")
 			}
 			continue
@@ -114,6 +134,7 @@ func (s *server) previewWorkbook(r *http.Request, token string) (migrationPage, 
 		return page, errors.New("workbook is invalid or does not match the approved Budget 10 template")
 	}
 	page.HasPreview, page.Preview = true, preview
+	page.source = data
 	page.Filename = filepath.Base(strings.ReplaceAll(files[0].Filename, "\\", "/"))
 	for _, source := range preview.Rows {
 		row := migrationRow{CategoryRow: source}

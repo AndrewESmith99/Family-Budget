@@ -99,8 +99,8 @@ func accountCommand(ctx context.Context, cfg config.Config, args []string, out i
 		return err
 	}
 
-	handler, err := httpserver.New(db, cfg.Environment, os.Getenv("FAMILY_BUDGET_ORIGIN"),
-		os.Getenv("FAMILY_BUDGET_SESSION_KEY"))
+	handler, err := httpserver.NewWithDataDir(db, cfg.Environment, os.Getenv("FAMILY_BUDGET_ORIGIN"),
+		os.Getenv("FAMILY_BUDGET_SESSION_KEY"), cfg.DataDir)
 	if err != nil {
 		return err
 	}

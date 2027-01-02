@@ -101,7 +101,7 @@ func (e Event) validate() error {
 				return ErrInvalidEvent
 			}
 		}
-	case "financial_years", "categories", "budget_amounts", "actual_source", "migration_runs":
+	case "financial_years", "categories", "budget_amounts", "actual_source", "migration_runs", "historical_actuals", "historical_variations":
 		// These changes use the common snapshot checks below.
 	default:
 		return ErrInvalidEvent
@@ -160,7 +160,7 @@ func (f Fields) encode() (any, error) {
 			default:
 				return nil, ErrInvalidEvent
 			}
-		case "name", "kind", "status", "mode", "entry_date", "description", "archived_at", "deleted_at", "deleted_reason":
+		case "name", "kind", "status", "mode", "entry_date", "description", "archived_at", "deleted_at", "deleted_reason", "filename", "sha256", "source_sheet", "source_cell", "stored_path":
 			if text, ok := value.(string); value != nil && (!ok || !utf8.ValidString(text)) {
 				return nil, ErrInvalidEvent
 			}

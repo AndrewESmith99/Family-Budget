@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -54,6 +56,10 @@ func TestMigrationPreviewIsAuthenticatedAndDoesNotWriteFinancialData(t *testing.
 }
 
 func migrationForm(t *testing.T, token, year string, mappings map[int]string, workbook []byte) (*bytes.Buffer, string) {
+	return migrationFormWithFields(t, token, year, mappings, workbook, nil)
+}
+
+func migrationFormWithFields(t *testing.T, token, year string, mappings map[int]string, workbook []byte, extra map[string]string) (*bytes.Buffer, string) {
 	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -61,6 +67,9 @@ func migrationForm(t *testing.T, token, year string, mappings map[int]string, wo
 	_ = form.WriteField("year", year)
 	for row, id := range mappings {
 		_ = form.WriteField("map_"+strconv.Itoa(row), id)
+	}
+	for key, value := range extra {
+		_ = form.WriteField(key, value)
 	}
 	file, err := form.CreateFormFile("workbook", "synthetic.xlsx")
 	if err != nil {
@@ -76,8 +85,12 @@ func migrationForm(t *testing.T, token, year string, mappings map[int]string, wo
 }
 
 func migrationRequest(t *testing.T, h http.Handler, session *http.Cookie, body *bytes.Buffer, contentType string, status int) *http.Response {
+	return migrationRequestPath(t, h, session, "/migration/preview", body, contentType, status)
+}
+
+func migrationRequestPath(t *testing.T, h http.Handler, session *http.Cookie, path string, body *bytes.Buffer, contentType string, status int) *http.Response {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, origin+"/migration/preview", body)
+	r := httptest.NewRequest(http.MethodPost, origin+path, body)
 	r.Header.Set("Content-Type", contentType)
 	r.Header.Set("Origin", origin)
 	r.AddCookie(session)
@@ -89,6 +102,87 @@ func migrationRequest(t *testing.T, h http.Handler, session *http.Cookie, body *
 	}
 	return w.Result()
 }
+
+func TestMigrationCommitPublishesReviewedImportAndBlocksDuplicate(t *testing.T) {
+	h, password := newHandler(t)
+	session := signIn(t, h, password)
+	db := h.(*server).db
+	for _, category := range []categories.Category{{Name: "Power", Kind: finance.Expense}, {Name: "Pay", Kind: finance.Income}} {
+		if err := categories.Save(t.Context(), db, category); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workbook := completeSyntheticMigrationWorkbook(t)
+	digest := sha256.Sum256(workbook)
+	hash := hex.EncodeToString(digest[:])
+	previewToken := migrationCSRF(t, request(t, h, "/migration", session, nil, 200))
+	form, contentType := migrationForm(t, previewToken, "2010", map[int]string{37: "2"}, workbook)
+	previewResponse := migrationRequest(t, h, session, form, contentType, 200)
+	commitToken := migrationActionCSRF(t, previewResponse, "/migration/commit")
+	form, contentType = migrationFormWithFields(t, commitToken, "2010", map[int]string{37: "2"}, workbook, map[string]string{"expected_hash": hash})
+	response := migrationRequestPath(t, h, session, "/migration/commit", form, contentType, 303)
+	if response.Header.Get("Location") != "/migration?status=imported" {
+		t.Fatalf("unexpected import redirect %q", response.Header.Get("Location"))
+	}
+	var runs, published, actuals, sources int
+	for query, target := range map[string]*int{
+		"SELECT count(*) FROM migration_runs WHERE status='committed'":                               &runs,
+		"SELECT count(*) FROM budget_versions WHERE year=2010 AND revision=0 AND status='published'": &published,
+		"SELECT count(*) FROM historical_actuals WHERE year=2010":                                    &actuals,
+		"SELECT count(*) FROM actual_source WHERE year=2010 AND mode='historical'":                   &sources,
+	} {
+		if err := db.QueryRow(query).Scan(target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runs != 1 || published != 1 || actuals != 24 || sources != 24 {
+		t.Fatalf("incomplete import: runs=%d published=%d actuals=%d sources=%d", runs, published, actuals, sources)
+	}
+	form, contentType = migrationFormWithFields(t, commitToken, "2010", map[int]string{37: "2"}, workbook, map[string]string{"expected_hash": hash})
+	checkPage(t, migrationRequestPath(t, h, session, "/migration/commit", form, contentType, 422), "already been imported")
+}
+
+func completeSyntheticMigrationWorkbook(t *testing.T) []byte {
+	t.Helper()
+	base := syntheticMigrationWorkbook(t)
+	f, err := excelize.OpenReader(bytes.NewReader(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		num  int
+		name string
+	}{{2, "Power"}, {37, "Salary"}} {
+		for month, col := 2, 0; month <= 13; month, col = month+1, col+1 {
+			cell := columnNameForTest(month) + strconv.Itoa(row.num)
+			for _, sheet := range []string{"Budget 10", "Actual 10"} {
+				if err := f.SetCellValue(sheet, cell, "10.00"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.SetCellValue("Variation 10", cell, "0.00"); err != nil {
+				t.Fatal(err)
+			}
+			if col == 11 {
+				for _, sheet := range []string{"Budget 10", "Actual 10"} {
+					if err := f.SetCellValue(sheet, "N"+strconv.Itoa(row.num), "120.00"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+	}
+	var result bytes.Buffer
+	if err := f.Write(&result); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return result.Bytes()
+}
+
+func columnNameForTest(column int) string { return string(rune('A' + column - 1)) }
 
 func syntheticMigrationWorkbook(t *testing.T) []byte {
 	t.Helper()
@@ -139,6 +233,21 @@ func migrationCSRF(t *testing.T, response *http.Response) string {
 	match := re.FindSubmatch(data)
 	if len(match) != 2 {
 		t.Fatal("missing migration CSRF token")
+	}
+	return string(match[1])
+}
+
+func migrationActionCSRF(t *testing.T, response *http.Response, action string) string {
+	t.Helper()
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`action="` + regexp.QuoteMeta(action) + `" method="post"[^>]*>\s*<input type="hidden" name="csrf" value="([0-9a-f]+)"`)
+	match := re.FindSubmatch(body)
+	if len(match) != 2 {
+		t.Fatalf("missing token for %s", action)
 	}
 	return string(match[1])
 }

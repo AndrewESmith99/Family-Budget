@@ -31,7 +31,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	if err := auth.CreateAdmin(t.Context(), db, "tester", password); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(db, "TEST", origin, auth.RandomToken())
+	h, err := NewWithDataDir(db, "TEST", origin, auth.RandomToken(), filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
 	}

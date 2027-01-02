@@ -87,7 +87,7 @@ func TestHistoricalCellBlocksManualChanges(t *testing.T) {
 	ctx := t.Context()
 	db := fixture(t)
 	cell := actuals.Cell{Year: 2027, Month: 1, CategoryID: 1}
-	if _, err := db.Exec("INSERT INTO migration_runs VALUES(1,'synthetic.xlsx','fixture','committed',NULL,CURRENT_TIMESTAMP); INSERT INTO historical_actuals VALUES(2027,1,1,10000,1,'Actual','B2'); INSERT INTO actual_source VALUES(2027,1,1,'historical')"); err != nil {
+	if _, err := db.Exec("INSERT INTO migration_runs VALUES(1,'synthetic.xlsx',lower(hex(zeroblob(32))),'committed',NULL,CURRENT_TIMESTAMP); INSERT INTO historical_actuals VALUES(2027,1,1,10000,1,'Actual','B2'); INSERT INTO actual_source VALUES(2027,1,1,'historical')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := actuals.Create(ctx, db, cell, "02/01/2027", 100, "Blocked", ""); !errors.Is(err, actuals.ErrHistorical) {
@@ -96,5 +96,39 @@ func TestHistoricalCellBlocksManualChanges(t *testing.T) {
 	total, err := actuals.Total(ctx, db, cell)
 	if err != nil || total != 10000 {
 		t.Fatalf("%d %v", total, err)
+	}
+}
+
+func TestHistoricalSourceSwitchRequiresFreshPreviewAndKeepsEvidence(t *testing.T) {
+	ctx := t.Context()
+	db := fixture(t)
+	cell := actuals.Cell{Year: 2027, Month: 1, CategoryID: 1}
+	if _, err := db.Exec("INSERT INTO migration_runs VALUES(1,'synthetic.xlsx',lower(hex(zeroblob(32))),'committed',NULL,CURRENT_TIMESTAMP); INSERT INTO historical_actuals VALUES(2027,1,1,15000,1,'Actual','B2'); INSERT INTO actual_source VALUES(2027,1,1,'historical')"); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := actuals.PreviewManualSwitch(ctx, db, cell)
+	if err != nil || preview.Historical != 15000 || preview.Manual != 0 {
+		t.Fatalf("switch preview %+v: %v", preview, err)
+	}
+	if err := actuals.SwitchToManual(ctx, db, cell, actuals.SourcePreview{Historical: 14999}, "Switch after review"); !errors.Is(err, actuals.ErrHistorical) {
+		t.Fatalf("stale source preview returned %v", err)
+	}
+	if err := actuals.SwitchToManual(ctx, db, cell, preview, "Switch after review"); err != nil {
+		t.Fatal(err)
+	}
+	total, err := actuals.Total(ctx, db, cell)
+	if err != nil || total != 0 {
+		t.Fatalf("manual mode did not replace historical amount: %d %v", total, err)
+	}
+	if _, err := actuals.Create(ctx, db, cell, "10/01/2027", 12000, "Replacement", ""); err != nil {
+		t.Fatal(err)
+	}
+	total, err = actuals.Total(ctx, db, cell)
+	if err != nil || total != 12000 {
+		t.Fatalf("manual replacement amount counted incorrectly: %d %v", total, err)
+	}
+	var historical int
+	if err := db.QueryRow("SELECT cents FROM historical_actuals WHERE year=2027 AND month=1 AND category_id=1").Scan(&historical); err != nil || historical != 15000 {
+		t.Fatalf("historical evidence changed: %d %v", historical, err)
 	}
 }

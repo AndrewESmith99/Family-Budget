@@ -19,6 +19,10 @@ var (
 	ErrReason     = errors.New("provide a reason for this change")
 )
 
+type SourcePreview struct {
+	Historical, Manual finance.Cents
+}
+
 type Entry struct {
 	ID                                    int64
 	Date                                  string
@@ -39,6 +43,13 @@ func checkCell(ctx context.Context, tx audit.Tx, c Cell) error {
 	err := tx.QueryRowContext(ctx, "SELECT mode FROM actual_source WHERE year=? AND month=? AND category_id=?", c.Year, c.Month, c.CategoryID).Scan(&mode)
 	if err == nil && mode == "historical" {
 		return ErrHistorical
+	}
+	return checkLeaf(ctx, tx, c)
+}
+
+func checkLeaf(ctx context.Context, tx audit.Tx, c Cell) error {
+	if !finance.ValidYear(c.Year) || c.Month < 1 || c.Month > 12 || c.CategoryID < 1 {
+		return ErrEntry
 	}
 	list, err := categories.List(ctx, tx)
 	if err != nil {
@@ -166,4 +177,75 @@ func Total(ctx context.Context, db *sql.DB, cell Cell) (finance.Cents, error) {
 		return 0, nil
 	}
 	return cents, err
+}
+
+// PreviewManualSwitch returns the historical amount that would be replaced
+// and the existing manual amount that would become authoritative.
+func PreviewManualSwitch(ctx context.Context, db *sql.DB, cell Cell) (SourcePreview, error) {
+	if !finance.ValidYear(cell.Year) || cell.Month < 1 || cell.Month > 12 || cell.CategoryID < 1 {
+		return SourcePreview{}, ErrEntry
+	}
+	var preview SourcePreview
+	var mode string
+	var historicalExists bool
+	err := db.QueryRowContext(ctx, `SELECT coalesce((SELECT cents FROM historical_actuals
+		WHERE year=? AND month=? AND category_id=?),0),
+		coalesce((SELECT sum(cents) FROM manual_actuals WHERE year=? AND month=? AND category_id=? AND deleted_at IS NULL),0),
+		coalesce((SELECT mode FROM actual_source WHERE year=? AND month=? AND category_id=?),''),
+		EXISTS(SELECT 1 FROM historical_actuals WHERE year=? AND month=? AND category_id=?)`,
+		cell.Year, cell.Month, cell.CategoryID, cell.Year, cell.Month, cell.CategoryID,
+		cell.Year, cell.Month, cell.CategoryID, cell.Year, cell.Month, cell.CategoryID).Scan(&preview.Historical, &preview.Manual, &mode, &historicalExists)
+	if err != nil {
+		return SourcePreview{}, err
+	}
+	if mode != "historical" || !historicalExists {
+		return SourcePreview{}, ErrHistorical
+	}
+	return preview, nil
+}
+
+// SwitchToManual requires the exact totals the user previewed. The atomic
+// update retains imported evidence and activates any manual entries already
+// present for that cell.
+func SwitchToManual(ctx context.Context, db *sql.DB, cell Cell, expected SourcePreview, reason string) error {
+	if strings.TrimSpace(reason) == "" || len(strings.TrimSpace(reason)) > 500 {
+		return ErrReason
+	}
+	return audit.Change(ctx, db, func(tx audit.Tx) (audit.Event, error) {
+		if err := checkLeaf(ctx, tx, cell); err != nil {
+			return audit.Event{}, err
+		}
+		var current SourcePreview
+		var mode string
+		var historicalExists bool
+		err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT cents FROM historical_actuals
+			WHERE year=? AND month=? AND category_id=?),0),
+			coalesce((SELECT sum(cents) FROM manual_actuals WHERE year=? AND month=? AND category_id=? AND deleted_at IS NULL),0),
+			coalesce((SELECT mode FROM actual_source WHERE year=? AND month=? AND category_id=?),''),
+			EXISTS(SELECT 1 FROM historical_actuals WHERE year=? AND month=? AND category_id=?)`,
+			cell.Year, cell.Month, cell.CategoryID, cell.Year, cell.Month, cell.CategoryID,
+			cell.Year, cell.Month, cell.CategoryID, cell.Year, cell.Month, cell.CategoryID).Scan(&current.Historical, &current.Manual, &mode, &historicalExists)
+		if err != nil {
+			return audit.Event{}, err
+		}
+		if mode != "historical" || !historicalExists || current != expected {
+			return audit.Event{}, ErrHistorical
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE actual_source SET mode='manual'
+			WHERE year=? AND month=? AND category_id=? AND mode='historical'`, cell.Year, cell.Month, cell.CategoryID)
+		if err != nil {
+			return audit.Event{}, err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil || changed != 1 {
+			if err != nil {
+				return audit.Event{}, err
+			}
+			return audit.Event{}, ErrHistorical
+		}
+		return audit.Event{EntityType: "actual_source", EntityID: strconv.Itoa(cell.Year) + ":" + strconv.Itoa(cell.Month) + ":" + strconv.FormatInt(cell.CategoryID, 10),
+			Action: "switch_to_manual", Reason: strings.TrimSpace(reason),
+			Before: audit.Fields{"year": cell.Year, "month": cell.Month, "category_id": cell.CategoryID, "mode": "historical", "cents": current.Historical},
+			After:  audit.Fields{"year": cell.Year, "month": cell.Month, "category_id": cell.CategoryID, "mode": "manual", "cents": current.Manual}}, nil
+	})
 }

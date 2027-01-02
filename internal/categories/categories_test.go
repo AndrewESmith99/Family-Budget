@@ -125,12 +125,14 @@ func TestPreserveUsedLeavesAndTheirAncestors(t *testing.T) {
 			INSERT INTO budget_amounts(version_id,category_id,month,cents) VALUES(1,3,1,10000)`},
 		{"published budget", `INSERT INTO budget_versions(id,year,revision,reason) VALUES(1,2027,0,'Fixture');
 			INSERT INTO budget_amounts(version_id,category_id,month,cents) VALUES(1,3,1,0);
+			WITH RECURSIVE months(month) AS (SELECT 2 UNION ALL SELECT month+1 FROM months WHERE month<12)
+			INSERT INTO budget_amounts(version_id,category_id,month,cents) SELECT 1,3,month,0 FROM months;
 			UPDATE budget_versions SET status='published'`},
 		{"soft-deleted actual", `INSERT INTO manual_actuals(entry_date,category_id,cents,description,deleted_at,deleted_reason)
 			VALUES('2027-01-01',3,10000,'Fixture',CURRENT_TIMESTAMP,'Fixture')`},
-		{"historical actual", `INSERT INTO migration_runs VALUES(1,'sample.xlsx','fixture','committed',NULL,CURRENT_TIMESTAMP);
+		{"historical actual", `INSERT INTO migration_runs VALUES(1,'sample.xlsx',lower(hex(zeroblob(32))),'committed',NULL,CURRENT_TIMESTAMP);
 			INSERT INTO historical_actuals VALUES(2027,1,3,10000,1,'Actual','B2')`},
-		{"historical variation", `INSERT INTO migration_runs VALUES(1,'sample.xlsx','fixture','committed',NULL,CURRENT_TIMESTAMP);
+		{"historical variation", `INSERT INTO migration_runs VALUES(1,'sample.xlsx',lower(hex(zeroblob(32))),'committed',NULL,CURRENT_TIMESTAMP);
 			INSERT INTO historical_variations VALUES(2027,1,3,10000,1,'Variation','B2')`},
 		{"source selection", `INSERT INTO actual_source VALUES(2027,1,3,'manual')`},
 	} {

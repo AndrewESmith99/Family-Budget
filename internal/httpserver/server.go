@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"github.com/AndrewESmith99/Family-Budget/internal/auth"
@@ -26,13 +27,18 @@ var accountCSS string
 var account = template.Must(template.New("account").Parse(accountHTML))
 
 type server struct {
-	db                  *sql.DB
-	auth                *auth.Service
-	env, origin, cookie string
+	db                           *sql.DB
+	auth                         *auth.Service
+	env, origin, cookie, dataDir string
 }
 
 // New requires a trusted external HTTPS origin and a per-environment secret.
 func New(db *sql.DB, env, origin, secret string) (http.Handler, error) {
+	return NewWithDataDir(db, env, origin, secret, "")
+}
+
+// NewWithDataDir enables protected preservation of imported source workbooks.
+func NewWithDataDir(db *sql.DB, env, origin, secret, dataDir string) (http.Handler, error) {
 	if env != "TEST" && env != "LIVE" {
 		return nil, errors.New("invalid environment")
 	}
@@ -44,7 +50,10 @@ func New(db *sql.DB, env, origin, secret string) (http.Handler, error) {
 	if err != nil || len(key) != 32 || [32]byte(key) == [32]byte{} {
 		return nil, errors.New("FAMILY_BUDGET_SESSION_KEY must be 32 random bytes encoded as hex")
 	}
-	return &server{db: db, auth: auth.New(db, [32]byte(key)), env: env, origin: origin, cookie: "__Host-family-budget-" + env}, nil
+	if dataDir != "" && (!filepath.IsAbs(dataDir) || filepath.Clean(dataDir) != dataDir) {
+		return nil, errors.New("invalid environment data directory")
+	}
+	return &server{db: db, auth: auth.New(db, [32]byte(key)), env: env, origin: origin, cookie: "__Host-family-budget-" + env, dataDir: dataDir}, nil
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +101,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if r.URL.Path == "/migration/preview" {
+		if r.URL.Path == "/migration/preview" || r.URL.Path == "/migration/commit" {
 			defer func() {
 				if r.MultipartForm != nil {
 					_ = r.MultipartForm.RemoveAll()
@@ -103,7 +112,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.Method == http.MethodGet && r.URL.Path == "/migration" || r.Method == http.MethodPost && r.URL.Path == "/migration/preview" {
+	if r.Method == http.MethodGet && r.URL.Path == "/migration" || r.Method == http.MethodPost && (r.URL.Path == "/migration/preview" || r.URL.Path == "/migration/commit") {
 		s.migration(w, r, token)
 		return
 	}
@@ -206,12 +215,12 @@ func (s *server) validForm(w http.ResponseWriter, r *http.Request, token string)
 		// A full year submits twelve fields per leaf, including explicit zeros.
 		limit = 512 << 10
 	}
-	if r.URL.Path == "/migration/preview" {
+	if r.URL.Path == "/migration/preview" || r.URL.Path == "/migration/commit" {
 		limit = migration.MaxWorkbookBytes + (1 << 20)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	var err error
-	if r.URL.Path == "/migration/preview" {
+	if r.URL.Path == "/migration/preview" || r.URL.Path == "/migration/commit" {
 		err = r.ParseMultipartForm(1 << 20)
 	} else {
 		err = r.ParseForm()

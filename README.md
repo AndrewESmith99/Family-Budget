@@ -17,9 +17,17 @@ expandable monthly detail. No service has been deployed.
 category mappings, source cells, missing monthly amounts, formula errors and
 annual reconciliations. Preview data is not stored or imported.
 
+**M13 — Atomic historical import and source selection.** A confirmed import
+rechecks the workbook, preserves it in protected environment storage, publishes
+the resolved original budget, and stores historical Actuals and Variation
+evidence with audit records. It blocks incomplete values, unmapped categories,
+duplicate workbooks and overlapping financial records. Historical Actuals can
+be switched to manual mode after previewing both totals and giving a reason.
+No service has been deployed.
+
 ## Check the configuration
 
-Use Go 1.24.4 or a compatible newer version with CGO enabled and a C compiler.
+Use Go 1.26 or a compatible newer version with CGO enabled and a C compiler.
 The pinned `go-sqlite3` driver builds its bundled SQLite by default. Run these
 commands from the repository root.
 
@@ -63,10 +71,10 @@ FAMILY_BUDGET_ENV=TEST ./bin/family-budget migrate
 
 This creates `family-budget.sqlite3` with owner-only access if missing.
 The normal database open operation requires an existing, current schema.
-Only [migration 001](migrations/family_budget_stage1_001.sql) is embedded.
-It owns its transaction and records its version. Repeating the command checks
-the existing schema without reapplying completed migrations to the file.
-The proposed migration 002 remains outside the executable.
+Migrations [001](migrations/family_budget_stage1_001.sql) and
+[002](migrations/family_budget_stage1_002.sql) are embedded. Each owns its
+transaction and records its version. Repeating the command checks the existing
+schema without reapplying completed migrations to the file.
 
 The driver enables and verifies foreign keys, recursive triggers and JSON
 support on each connection. The pool permits one open connection per database.

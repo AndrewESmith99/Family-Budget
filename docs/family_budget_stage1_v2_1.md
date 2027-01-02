@@ -42,7 +42,7 @@ Source: BudgetForAndrew.xlsx, five worksheets Budget 10, Actual 10, Variation 10
 
 ## 7. Database design
 
-Companion: family_budget_stage1_001.sql. 14 tables, two views, indexes and selected triggers. Relationships: user→sessions/audit; year→budget versions→monthly amounts; categories self-reference and link to budget/actual rows; migration run→historical rows and imported budget cells; actual_source selects authority for each cell. current_budget selects latest published version; monthly_actual selects historical or manual totals. No future-stage tables. Migration 001 is for a new database, not an upgrade of the earlier full-scope SQL proposal.
+Companions: family_budget_stage1_001.sql and approved family_budget_stage1_002.sql. 14 tables, two views, indexes and selected triggers. Relationships: user→sessions/audit; year→budget versions→monthly amounts; categories self-reference and link to budget/actual rows; migration run→historical rows and imported budget cells; actual_source selects authority for each cell. current_budget selects latest published version; monthly_actual selects historical or manual totals. No future-stage tables. Migration 001 is for a new database, not an upgrade of the earlier full-scope SQL proposal. Migration 002 adds safeguards without changing table structures.
 
 | Group      | Tables                                                                   |
 |------------|--------------------------------------------------------------------------|
