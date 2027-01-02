@@ -116,6 +116,13 @@
         <h2>Start your budget</h2>
         <p>Create a calendar year for January to December. The original budget starts as a draft.</p>
         {{end}}
+        {{if eq .Env "TEST"}}
+        <section class="panel">
+          <h2>TEST sample data</h2>
+          <p>Load the documented fictitious 2027 UAT sample into an empty database. Existing financial records are never overwritten.</p>
+          <form action="/test/sample" method="post"><input type="hidden" name="csrf" value="{{.SampleToken}}"><button>Load synthetic 2027 sample</button></form>
+        </section>
+        {{end}}
       </section>
     </div>
     {{end}}

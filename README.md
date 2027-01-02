@@ -25,6 +25,11 @@ duplicate workbooks and overlapping financial records. Historical Actuals can
 be switched to manual mode after previewing both totals and giving a reason.
 No service has been deployed.
 
+**M14 — TEST management and isolation.** Provide a non-overwriting synthetic
+sample, an explicit TEST-only reset command, separate process locks for serving
+and maintenance, and a private TEST operations log. Direct reset requests are
+rejected. No configured TEST or LIVE service has been changed.
+
 ## Check the configuration
 
 Use Go 1.26 or a compatible newer version with CGO enabled and a C compiler.
@@ -97,6 +102,31 @@ Enter the password twice at the hidden terminal prompts. Passwords must be
 15–256 characters. There is no default password, web registration or command
 line password option. Repeating setup cannot replace an existing administrator.
 Use the same command after a future confirmed TEST reset restores a blank database.
+
+### TEST sample and reset
+
+The **Years** page shows a TEST-only button to load the documented synthetic
+2027 sample. It creates a published January budget and fictitious Actuals. The
+loader refuses to run when the database already contains financial records.
+For a stopped TEST service, the command form is also available:
+
+```sh
+FAMILY_BUDGET_ENV=TEST ./bin/family-budget test-sample --confirm TEST
+```
+
+Reset is CLI-only. Stop the TEST service first; the shared process lock refuses
+maintenance while a server is running. Then run this as the TEST service user:
+
+```sh
+FAMILY_BUDGET_ENV=TEST ./bin/family-budget test-reset --confirm TEST
+```
+
+The command validates the existing TEST schema, prepares and checks a clean
+replacement database, atomically replaces only the TEST database, and removes
+preserved TEST migration workbooks. It writes start and outcome records to the
+private `test-operations.log` in the TEST data directory. The reset removes the
+administrator, so run `create-admin` again before starting the service. LIVE
+reset is rejected, and `/test/reset` is not an application endpoint.
 
 Provide these settings through protected service configuration outside Git.
 

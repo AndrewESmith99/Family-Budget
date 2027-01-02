@@ -11,6 +11,7 @@ import (
 	"github.com/AndrewESmith99/Family-Budget/internal/budget"
 	"github.com/AndrewESmith99/Family-Budget/internal/categories"
 	"github.com/AndrewESmith99/Family-Budget/internal/finance"
+	"github.com/AndrewESmith99/Family-Budget/internal/samples"
 )
 
 //go:embed setup.html
@@ -22,30 +23,34 @@ var navigationHTML string
 var setupView = template.Must(template.New("setup").Parse(navigationHTML + setupHTML))
 
 type setupPage struct {
-	Env, Logout, YearsToken, CategoriesToken string
-	Active                                   string
-	YearInput                                string
-	Starter                                  bool
-	Years                                    []int
-	Selected                                 int
-	Leaves                                   int
-	Items                                    []categories.Category
-	Editor                                   categories.Category
-	Original                                 categories.Category
-	SeparateFrom                             string
-	Message                                  string
+	Env, Logout, YearsToken, CategoriesToken, SampleToken string
+	Active                                                string
+	YearInput                                             string
+	Starter                                               bool
+	Years                                                 []int
+	Selected                                              int
+	Leaves                                                int
+	Items                                                 []categories.Category
+	Editor                                                categories.Category
+	Original                                              categories.Category
+	SeparateFrom                                          string
+	Message                                               string
 }
 
 func (s *server) setup(w http.ResponseWriter, r *http.Request, token string) {
 	p := setupPage{
 		Env: s.env, Logout: s.auth.FormToken("/logout", token),
 		YearsToken: s.auth.FormToken("/years", token), CategoriesToken: s.auth.FormToken("/categories", token),
-		Active:  "years",
-		Starter: true,
-		Editor:  categories.Category{Kind: finance.Expense, Order: 10},
+		SampleToken: s.auth.FormToken("/test/sample", token),
+		Active:      "years",
+		Starter:     true,
+		Editor:      categories.Category{Kind: finance.Expense, Order: 10},
 	}
 	if r.URL.Path == "/categories" {
 		p.Active = "categories"
+	}
+	if r.URL.Query().Get("sample") == "loaded" {
+		p.Message = "Synthetic TEST sample loaded for 2027."
 	}
 	ctx := r.Context()
 	status := http.StatusOK
@@ -111,6 +116,18 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request, token string) {
 		}
 	}
 	s.writePage(w, setupView, status, p)
+}
+
+func (s *server) testSample(w http.ResponseWriter, r *http.Request) {
+	if err := samples.Load(r.Context(), s.db); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, samples.ErrExistingData) {
+			status = http.StatusUnprocessableEntity
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	http.Redirect(w, r, "/?sample=loaded", http.StatusSeeOther)
 }
 
 // prepareEditor keeps the stored category separate from any unsaved edits.

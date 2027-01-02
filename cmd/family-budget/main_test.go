@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/AndrewESmith99/Family-Budget/internal/config"
 	"github.com/AndrewESmith99/Family-Budget/internal/database"
+	"github.com/AndrewESmith99/Family-Budget/internal/envlock"
 )
 
 func TestCheckConfig(t *testing.T) {
@@ -50,6 +52,113 @@ func TestMigrateUsesOnlyTestDirectory(t *testing.T) {
 	}
 }
 
+func TestTestResetIsConfirmedLoggedAndDoesNotTouchLiveConfiguredDatabase(t *testing.T) {
+	testDir := t.TempDir()
+	testPath := filepath.Join(testDir, "family-budget.sqlite3")
+	if err := database.Migrate(t.Context(), testPath); err != nil {
+		t.Fatal(err)
+	}
+	testDB, err := database.Open(t.Context(), testPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.Exec("INSERT INTO financial_years VALUES(2027)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := testDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sources := filepath.Join(testDir, "migration-sources")
+	if err := os.Mkdir(sources, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sources, "synthetic.xlsx"), []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	test := config.Config{Environment: "TEST", DataDir: testDir}
+	var out strings.Builder
+	if err := resetTest(t.Context(), test, &out); err != nil {
+		t.Fatal(err)
+	}
+	clean, err := database.Open(t.Context(), testPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := clean.QueryRow("SELECT count(*) FROM financial_years").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("reset left financial years: %d %v", count, err)
+	}
+	if err := clean.QueryRow("SELECT count(*) FROM app_user").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("reset left administrator: %d %v", count, err)
+	}
+	clean.Close()
+	if _, err := os.Stat(sources); !os.IsNotExist(err) {
+		t.Fatalf("TEST source files remain after reset: %v", err)
+	}
+	logPath := filepath.Join(testDir, "test-operations.log")
+	log, err := os.ReadFile(logPath)
+	if err != nil || !strings.Contains(string(log), "TEST reset started") || !strings.Contains(string(log), "TEST reset completed") {
+		t.Fatalf("reset outcome was not recorded: %q, %v", log, err)
+	}
+	info, err := os.Stat(logPath)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("operations log is not private: %v, %v", info, err)
+	}
+
+	liveDir := t.TempDir()
+	livePath := filepath.Join(liveDir, "family-budget.sqlite3")
+	if err := database.Migrate(t.Context(), livePath); err != nil {
+		t.Fatal(err)
+	}
+	liveDB, err := database.Open(t.Context(), livePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveDB.Exec("INSERT INTO financial_years VALUES(2028)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := liveDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := resetTest(t.Context(), config.Config{Environment: "LIVE", DataDir: liveDir}, &out); err == nil {
+		t.Fatal("reset accepted LIVE")
+	}
+	liveDB, err = database.Open(t.Context(), livePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var liveYear int
+	if err := liveDB.QueryRow("SELECT year FROM financial_years").Scan(&liveYear); err != nil || liveYear != 2028 {
+		t.Fatalf("reset changed live configured database: year=%d err=%v", liveYear, err)
+	}
+	liveDB.Close()
+}
+
+func TestResetRefusesWhileServeLockIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "family-budget.sqlite3")
+	if err := database.Migrate(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	serveLock, err := envlock.Acquire(filepath.Join(dir, "family-budget.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serveLock.Close()
+	if err := resetTest(t.Context(), config.Config{Environment: "TEST", DataDir: dir}, io.Discard); !errors.Is(err, envlock.ErrBusy) {
+		t.Fatalf("reset with active server lock returned %v", err)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "test-operations.log"))
+	if err != nil || !strings.Contains(string(log), "refused-active-service") {
+		t.Fatalf("blocked reset outcome was not logged: %q, %v", log, err)
+	}
+	opened, err := database.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("active TEST database was changed: %v", err)
+	}
+	opened.Close()
+}
+
 func TestStartupRejectsInvalidInput(t *testing.T) {
 	for _, tc := range []struct {
 		env  string
@@ -62,6 +171,10 @@ func TestStartupRejectsInvalidInput(t *testing.T) {
 		{"TEST", []string{"create-admin"}},
 		{"TEST", []string{"create-admin", "test", "unexpected-argument"}},
 		{"TEST", []string{"check-config", "LIVE"}},
+		{"TEST", []string{"test-reset"}},
+		{"TEST", []string{"test-reset", "--confirm", "LIVE"}},
+		{"LIVE", []string{"test-sample", "--confirm", "TEST"}},
+		{"LIVE", []string{"test-reset", "--confirm", "TEST"}},
 	} {
 		t.Setenv("FAMILY_BUDGET_ENV", tc.env)
 		var out strings.Builder

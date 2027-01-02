@@ -84,6 +84,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.login(w, r)
 		return
 	}
+	if r.URL.Path == "/test/reset" {
+		s.reject(w, http.StatusNotFound)
+		return
+	}
 
 	// Every other route requires an active session, including future budget pages.
 	token := cookieValue(r, s.cookie)
@@ -114,6 +118,14 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/migration" || r.Method == http.MethodPost && (r.URL.Path == "/migration/preview" || r.URL.Path == "/migration/commit") {
 		s.migration(w, r, token)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/test/sample" {
+		if s.env != "TEST" {
+			s.reject(w, http.StatusNotFound)
+			return
+		}
+		s.testSample(w, r)
 		return
 	}
 	if r.URL.Path == "/rollover" {

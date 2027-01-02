@@ -14,6 +14,7 @@ import (
 	"github.com/AndrewESmith99/Family-Budget/internal/auth"
 	"github.com/AndrewESmith99/Family-Budget/internal/config"
 	"github.com/AndrewESmith99/Family-Budget/internal/database"
+	"github.com/AndrewESmith99/Family-Budget/internal/envlock"
 	"github.com/AndrewESmith99/Family-Budget/internal/httpserver"
 	"golang.org/x/term"
 )
@@ -27,8 +28,9 @@ func main() {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 || (args[0] == "create-admin" && len(args) != 2) ||
-		(args[0] != "create-admin" && len(args) != 1) {
-		return errors.New("usage: family-budget check-config | migrate | create-admin USERNAME | serve")
+		((args[0] == "test-reset" || args[0] == "test-sample") && (len(args) != 3 || args[1] != "--confirm" || args[2] != "TEST")) ||
+		(args[0] != "create-admin" && args[0] != "test-reset" && args[0] != "test-sample" && len(args) != 1) {
+		return errors.New("usage: family-budget check-config | migrate | create-admin USERNAME | serve | test-sample --confirm TEST | test-reset --confirm TEST")
 	}
 
 	cfg, err := config.ForEnvironment(os.Getenv("FAMILY_BUDGET_ENV"))
@@ -44,6 +46,10 @@ func run(args []string, out io.Writer) error {
 		return err
 	case "migrate":
 		return migrate(ctx, cfg, out)
+	case "test-reset":
+		return resetTest(ctx, cfg, out)
+	case "test-sample":
+		return loadTestSample(ctx, cfg, out)
 	case "create-admin", "serve":
 		return accountCommand(ctx, cfg, args, out)
 	default:
@@ -70,6 +76,11 @@ func migrate(ctx context.Context, cfg config.Config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	lock, err := envlock.Acquire(filepath.Join(cfg.DataDir, "family-budget.lock"), true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	if err := database.Migrate(ctx, path); err != nil {
 		return err
 	}
@@ -82,6 +93,12 @@ func accountCommand(ctx context.Context, cfg config.Config, args []string, out i
 	if err != nil {
 		return err
 	}
+	exclusive := args[0] != "serve"
+	lock, err := envlock.Acquire(filepath.Join(cfg.DataDir, "family-budget.lock"), exclusive)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	db, err := database.Open(ctx, path)
 	if err != nil {
 		return err
