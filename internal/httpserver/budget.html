@@ -12,10 +12,16 @@
     {{template "navigation" .}}
     <a class="cancel" href="/years?year={{.Year}}">← {{.Year}} overview</a>
     <div class="budget-title">
-      <h1>{{.Year}} original budget</h1>
-      <strong>{{if .Published}}Published{{else if .Review}}Review draft{{else}}Draft{{end}} · Revision 0</strong>
+      <h1>{{.Year}} {{if eq .Revision 0}}original{{else}}revised{{end}} budget</h1>
+      <strong>{{if .Published}}Published{{else if .Review}}Review draft{{else}}Draft{{end}} · Revision {{.Revision}}</strong>
     </div>
     <p>01/01/{{.Year}} – 31/12/{{.Year}} · AUD</p>
+    <nav class="revisions" aria-label="Budget revision">
+      {{range .Versions}}<a href="{{$.Path}}?revision={{.Revision}}" {{if eq .Revision $.Revision}}aria-current="page"{{end}}>
+        Revision {{.Revision}}{{if .Published}} · Published{{else}} · Draft{{end}}
+      </a>{{end}}
+    </nav>
+    {{if .Reason}}<p>Reason: {{.Reason}}</p>{{end}}
     {{if .Message}}
     <p role="alert">{{.Message}}
       {{if .Invalid}}<a href="#{{.Invalid}}">Go to amount</a>{{else}}<a href="{{.Path}}">Reload budget</a>{{end}}
@@ -28,7 +34,7 @@
     </dl>
     {{$editing := and (not .Published) (not .Review)}}
     {{if .Published}}
-    <p>This published original is read-only. Archived categories retain their amounts.</p>
+    <p>This published budget is read-only. Archived categories retain their amounts.</p>
     {{else if .Review}}
     <p>Check the saved amounts and totals before publishing. The original budget will be locked.</p>
     {{else if .Rows}}
@@ -38,8 +44,8 @@
     {{end}}
     <p id="scroll-help">Scroll across for later months and annual totals. The reserve applies only to cash-flow planning.</p>
     <form action="{{.Path}}" method="post">
-      {{if not .Published}}<input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="stamp" value="{{.Stamp}}">{{end}}
+      {{if not .Published}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+      <input type="hidden" name="stamp" value="{{.Stamp}}">
       <div class="sheet" role="region" aria-label="Monthly budget" aria-describedby="scroll-help" tabindex="0">
         <table aria-label="{{.Year}} original budget in Australian dollars">
           <thead><tr>
@@ -85,13 +91,36 @@
       <div class="budget-actions">
         {{if .Review}}
         <a href="{{.Path}}">Edit draft</a>
-        <button name="action" value="publish">Publish original budget</button>
+        <button name="action" value="publish">Publish revision {{.Revision}}</button>
         {{else}}
         <button name="action" value="save">Save draft and review</button>
         {{end}}
       </div>
       {{end}}
     </form>
+    {{if and .Published (gt (len .Versions) 0) (eq .Revision (index .Versions 0).Revision)}}
+    <section class="panel revision-create">
+      <h2>Create a revision</h2>
+      <p>Start from the latest published budget. Earlier revisions stay available.</p>
+      <form action="{{.Path}}" method="post">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="stamp" value="{{.Stamp}}">
+        <label>Reason for this revision<input name="reason" maxlength="500" required></label>
+        <button name="action" value="create">Create revision</button>
+      </form>
+    </section>
+    {{end}}
+    {{if and (not .Published) (gt .Revision 0)}}
+    <details class="discard">
+      <summary>Discard this draft</summary>
+      <p>This removes revision {{.Revision}} and its draft amounts. Published revisions are kept.</p>
+      <form action="{{.Path}}" method="post">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="stamp" value="{{.Stamp}}">
+        <button class="archive" name="action" value="discard">Confirm discard revision {{.Revision}}</button>
+      </form>
+    </details>
+    {{end}}
   </main>
 </body>
 </html>

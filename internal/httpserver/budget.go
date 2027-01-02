@@ -40,6 +40,7 @@ func budgetYear(path string) (int, bool) {
 type budgetPage struct {
 	budget.Grid
 	Env, Active, Logout, CSRF, Path string
+	Versions                        []budget.VersionInfo
 	Review                          bool
 	Message, Invalid                string
 	Input                           url.Values
@@ -90,32 +91,56 @@ func (p *budgetPage) readAmounts() (budget.Values, error) {
 
 func (s *server) submitBudget(r *http.Request, p *budgetPage) error {
 	form := r.PostForm
-	if len(form["stamp"]) != 1 || form.Get("stamp") != p.Stamp || p.Published {
+	if len(form["stamp"]) != 1 || form.Get("stamp") != p.Stamp || (p.Published && form.Get("action") != "create") {
 		return budget.ErrStale
 	}
 	if len(form["action"]) != 1 || len(form["csrf"]) != 1 {
 		return budget.ErrIncomplete
 	}
 	switch form.Get("action") {
+	case "create":
+		if len(form) != 4 || len(form["reason"]) != 1 {
+			return budget.ErrIncomplete
+		}
+		revision, err := budget.Revision(r.Context(), s.db, p.Year, form.Get("reason"))
+		if err != nil {
+			return err
+		}
+		p.Revision = revision
+		return nil
+	case "discard":
+		if p.Revision < 1 || p.Published || len(form) != 3 {
+			return budget.ErrIncomplete
+		}
+		return budget.Discard(r.Context(), s.db, p.Year, p.Revision)
 	case "save":
 		p.Input = form
 		values, err := p.readAmounts()
 		if err != nil {
 			return err
 		}
-		return budget.SaveOriginal(r.Context(), s.db, p.Year, p.Stamp, values)
+		return budget.SaveRevision(r.Context(), s.db, p.Year, p.Revision, p.Stamp, values)
 	case "publish":
 		if len(form) != 3 {
 			return budget.ErrIncomplete
 		}
-		return budget.PublishOriginal(r.Context(), s.db, p.Year, p.Stamp)
+		return budget.PublishRevision(r.Context(), s.db, p.Year, p.Revision, p.Stamp)
 	default:
 		return budget.ErrIncomplete
 	}
 }
 
 func (s *server) originalBudget(w http.ResponseWriter, r *http.Request, token string, year int) {
-	grid, err := budget.Original(r.Context(), s.db, year)
+	revision := 0
+	if raw := r.URL.Query().Get("revision"); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || parsed < 0 {
+			s.reject(w, http.StatusNotFound)
+			return
+		}
+		revision = parsed
+	}
+	grid, err := budget.RevisionGrid(r.Context(), s.db, year, revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.reject(w, http.StatusNotFound)
 		return
@@ -124,8 +149,13 @@ func (s *server) originalBudget(w http.ResponseWriter, r *http.Request, token st
 		s.reject(w, http.StatusInternalServerError)
 		return
 	}
+	versions, err := budget.Versions(r.Context(), s.db, year)
+	if err != nil {
+		s.reject(w, http.StatusInternalServerError)
+		return
+	}
 	p := budgetPage{
-		Grid: grid, Env: s.env, Active: "budget", Path: r.URL.Path, Months: monthNames,
+		Grid: grid, Versions: versions, Env: s.env, Active: "budget", Path: r.URL.Path, Months: monthNames,
 		Logout: s.auth.FormToken("/logout", token), CSRF: s.auth.FormToken(r.URL.Path, token),
 		Totals: []totalRow{
 			{"Income", grid.Income}, {"Expenses", grid.Expenses}, {"Surplus", grid.Surplus},
@@ -139,15 +169,22 @@ func (s *server) originalBudget(w http.ResponseWriter, r *http.Request, token st
 		switch {
 		case err == nil:
 			target := p.Path
-			if r.PostForm.Get("action") == "save" {
-				target += "?review=1"
+			switch r.PostForm.Get("action") {
+			case "save":
+				target += "?review=1&revision=" + strconv.Itoa(p.Revision)
+			case "create":
+				target += "?revision=" + strconv.Itoa(p.Revision)
+			case "discard":
+				target += "?revision=0"
 			}
 			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
-		case errors.Is(err, budget.ErrStale), errors.Is(err, budget.ErrPublished):
+		case errors.Is(err, budget.ErrStale), errors.Is(err, budget.ErrPublished), errors.Is(err, budget.ErrDraft):
 			status = http.StatusConflict
 			p.Input = nil
 			p.Message = "The budget or categories changed. This submission was rejected. Reload the budget before continuing."
+		case errors.Is(err, budget.ErrReason):
+			p.Message = err.Error()
 		case errors.Is(err, budget.ErrAmount):
 			// readAmounts has identified the first invalid cell.
 		case errors.Is(err, budget.ErrIncomplete):

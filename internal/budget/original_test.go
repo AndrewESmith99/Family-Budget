@@ -79,10 +79,10 @@ func TestOriginalBudgetLifecycle(t *testing.T) {
 	if err := budget.SaveOriginal(ctx, db, 2027, grid.Stamp, values); err != nil {
 		t.Fatal(err)
 	}
-	if err := budget.PublishOriginal(ctx, db, 2027, grid.Stamp); err != nil {
+	if err := budget.PublishOriginal(ctx, db, 2027, original(t, db).Stamp); err != nil {
 		t.Fatal(err)
 	}
-	if err := budget.PublishOriginal(ctx, db, 2027, grid.Stamp); !errors.Is(err, budget.ErrPublished) {
+	if err := budget.PublishOriginal(ctx, db, 2027, original(t, db).Stamp); !errors.Is(err, budget.ErrPublished) {
 		t.Fatal(err)
 	}
 	if err := budget.SaveOriginal(ctx, db, 2027, grid.Stamp, values); !errors.Is(err, budget.ErrPublished) {
@@ -235,6 +235,101 @@ func TestDraftAndPublicationRollbackOnAuditFailure(t *testing.T) {
 	}
 	if original(t, db).Published {
 		t.Fatal("audit failure left a published budget")
+	}
+}
+
+func TestRevisionLifecycle(t *testing.T) {
+	ctx := t.Context()
+	db, values := sample(t)
+	initial := original(t, db)
+	if err := budget.SaveOriginal(ctx, db, 2027, initial.Stamp, values); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.PublishOriginal(ctx, db, 2027, original(t, db).Stamp); err != nil {
+		t.Fatal(err)
+	}
+	revision, err := budget.Revision(ctx, db, 2027, "Car repairs and utility increase")
+	if err != nil || revision != 1 {
+		t.Fatalf("revision %d: %v", revision, err)
+	}
+	if _, err := budget.Revision(ctx, db, 2027, "Another draft"); !errors.Is(err, budget.ErrDraft) {
+		t.Fatalf("second draft: %v", err)
+	}
+	draft, err := budget.RevisionGrid(ctx, db, 2027, 1)
+	if err != nil || !draft.Complete || draft.Published || draft.Expenses.Annual != 550000 {
+		t.Fatalf("draft copy: %+v, %v", draft, err)
+	}
+	values[3][0] = 260000
+	if err := budget.SaveRevision(ctx, db, 2027, 1, draft.Stamp, values); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.PublishRevision(ctx, db, 2027, 1, draft.Stamp); !errors.Is(err, budget.ErrStale) {
+		t.Fatal(err)
+	}
+	draft = func() budget.Grid {
+		g, e := budget.RevisionGrid(ctx, db, 2027, 1)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return g
+	}()
+	if draft.Expenses.Annual != 560000 || draft.Reason != "Car repairs and utility increase" {
+		t.Fatal("wrong saved revision")
+	}
+	if err := budget.PublishRevision(ctx, db, 2027, 1, draft.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	old, err := budget.RevisionGrid(ctx, db, 2027, 0)
+	if err != nil || old.Expenses.Annual != 550000 || !old.Published {
+		t.Fatal("original changed")
+	}
+	if err := budget.SaveRevision(ctx, db, 2027, 1, draft.Stamp, values); !errors.Is(err, budget.ErrPublished) {
+		t.Fatal(err)
+	}
+	if revision, err = budget.Revision(ctx, db, 2027, ""); !errors.Is(err, budget.ErrReason) || revision != 0 {
+		t.Fatalf("missing reason: %d %v", revision, err)
+	}
+	revision, err = budget.Revision(ctx, db, 2027, "Next adjustment")
+	if err != nil || revision != 2 {
+		t.Fatalf("sequential revision: %d %v", revision, err)
+	}
+}
+
+func TestDiscardRevision(t *testing.T) {
+	ctx := t.Context()
+	db, values := sample(t)
+	g := original(t, db)
+	if err := budget.SaveOriginal(ctx, db, 2027, g.Stamp, values); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.PublishOriginal(ctx, db, 2027, original(t, db).Stamp); err != nil {
+		t.Fatal(err)
+	}
+	rev, err := budget.Revision(ctx, db, 2027, "First draft")
+	if err != nil || rev != 1 {
+		t.Fatal(err)
+	}
+	g, err = budget.RevisionGrid(ctx, db, 2027, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.Discard(ctx, db, 2027, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := budget.RevisionGrid(ctx, db, 2027, 1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	if _, err := budget.Revision(ctx, db, 2027, "Second draft"); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.Discard(ctx, db, 2027, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.Discard(ctx, db, 2027, 0); err == nil {
+		t.Fatal("discarded original")
+	}
+	if err := budget.PublishRevision(ctx, db, 2027, 1, g.Stamp); err == nil {
+		t.Fatal("published discarded draft")
 	}
 }
 

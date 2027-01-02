@@ -53,7 +53,7 @@ func request(t *testing.T, h http.Handler, path string, cookie *http.Cookie, for
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != status || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("%s %s returned %d, want %d and no-store", method, path, w.Code, status)
+		t.Fatalf("%s %s returned %d, want %d and no-store: %s", method, path, w.Code, status, w.Body.String())
 	}
 	return w.Result()
 }

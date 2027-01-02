@@ -4,9 +4,9 @@ Family Budget is a single-user household budgeting application for Australia.
 Stage 1 covers calendar-year budgets, manual Actuals, Variation and historical
 monthly Excel figures.
 
-**M07 — Original budget.** Create a calendar year, manage categories, save
-and review a full year of monthly amounts and publish revision 0. Published
-originals are read-only. Revisions follow in M08. No service has been deployed.
+**M08 — Budget revisions.** Save and publish revision 0, create sequential
+revisions from the latest published snapshot, select earlier versions and
+discard abandoned drafts. No service has been deployed.
 
 ## Check the configuration
 
@@ -183,6 +183,16 @@ set and all twelve months again. A category added later appears in open drafts
 and must be saved before publication. Published grids show only their stored
 categories and ancestors, including archived entries. Names and display order
 follow the shared category list.
+
+### Budget revisions
+
+Select a published version from the links above the grid. To revise the
+latest published snapshot, enter a reason and choose **Create revision**.
+The complete year is copied into the next sequential draft. Change amounts,
+save and review them, then publish. Each published version remains selectable
+and immutable. Only one draft may be open for a year. An abandoned draft can
+be discarded, with its deletion recorded in the audit history. Revision
+reasons are required and limited to 500 characters.
 
 Run `go test ./internal/budget ./internal/categories ./internal/httpserver`
 for setup, hierarchy, budget and form checks. Tests use synthetic data,

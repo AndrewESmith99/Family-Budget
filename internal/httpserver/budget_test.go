@@ -80,11 +80,11 @@ func TestBudgetForms(t *testing.T) {
 	}
 	form.Set("amount_4_12", "0.05")
 	res := request(t, h, budgetPath, session, form, 303)
-	if res.Header.Get("Location") != budgetPath+"?review=1" {
+	if res.Header.Get("Location") != budgetPath+"?review=1&revision=0" {
 		t.Fatal("expected saved review")
 	}
 	request(t, h, budgetPath, session, form, 409)
-	review, page := budgetForm(t, h, session, budgetPath+"?review=1")
+	review, page := budgetForm(t, h, session, budgetPath+"?review=1&revision=0")
 	if len(review) != 3 || review.Get("action") != "publish" || !strings.Contains(page, "$300.05") || !strings.Contains(page, "$30.01") || !strings.Contains(page, "$7,669.94") {
 		t.Fatalf("wrong review, %d fields", len(review))
 	}
@@ -95,11 +95,11 @@ func TestBudgetForms(t *testing.T) {
 	edit.Set("amount_1_1", "9000")
 	request(t, h, budgetPath, session, edit, 303)
 	request(t, h, budgetPath, session, review, 409)
-	review, _ = budgetForm(t, h, session, budgetPath+"?review=1")
+	review, _ = budgetForm(t, h, session, budgetPath+"?review=1&revision=0")
 	request(t, h, budgetPath, session, review, 303)
 	request(t, h, budgetPath, session, review, 409)
 	published, page := budgetForm(t, h, session, budgetPath)
-	if len(published) != 0 || !strings.Contains(page, "Published · Revision 0") || !strings.Contains(page, "$9,000.00") {
+	if !published.Has("stamp") || !strings.Contains(page, "Published · Revision 0") || !strings.Contains(page, "$9,000.00") {
 		t.Fatal("expected locked budget")
 	}
 }
@@ -124,10 +124,46 @@ func TestFullWorkbookGrid(t *testing.T) {
 		t.Fatal("fixture too small to check body limit")
 	}
 	request(t, h, budgetPath, session, form, 303)
-	review, _ := budgetForm(t, h, session, budgetPath+"?review=1")
+	review, _ := budgetForm(t, h, session, budgetPath+"?review=1&revision=0")
 	request(t, h, budgetPath, session, review, 303)
 	grid, err := budget.Original(t.Context(), db, 2027)
 	if err != nil || !grid.Published || grid.Expenses.Annual != 29*12*123456789012345 {
 		t.Fatalf("incorrect published expenses %v, %v", grid.Expenses.Annual, err)
 	}
+}
+
+func TestRevisionForms(t *testing.T) {
+	h, password := newHandler(t)
+	session := signIn(t, h, password)
+	db := h.(*server).db
+	if err := budget.CreateYear(t.Context(), db, 2027, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO categories(id,kind,name) VALUES(1,'income','Salary'),(2,'expense','Home')`); err != nil {
+		t.Fatal(err)
+	}
+	form, _ := budgetForm(t, h, session, budgetPath)
+	form.Set("amount_1_1", "8000")
+	form.Set("amount_2_1", "5000")
+	request(t, h, budgetPath, session, form, 303)
+	review, _ := budgetForm(t, h, session, budgetPath+"?revision=0&review=1")
+	request(t, h, budgetPath, session, review, 303)
+	page := request(t, h, budgetPath, session, nil, 200)
+	checkPage(t, page, "Create a revision", "Revision 0 · Published")
+	published, _ := budgetForm(t, h, session, budgetPath)
+	revisionForm := url.Values{"csrf": {csrf(t, request(t, h, budgetPath, session, nil, 200), budgetPath)}, "stamp": {published.Get("stamp")}, "action": {"create"}, "reason": {"Annual review"}}
+	res := request(t, h, budgetPath, session, revisionForm, 303)
+	if res.Header.Get("Location") != budgetPath+"?revision=1" {
+		t.Fatal("revision not opened")
+	}
+	checkPage(t, request(t, h, budgetPath+"?revision=1", session, nil, 200), "Revision 1 · Draft", "Reason: Annual review", "$8,000.00")
+	discard := url.Values{"csrf": {csrf(t, request(t, h, budgetPath+"?revision=1", session, nil, 200), budgetPath)}, "stamp": {budgetFormStamp(t, h, session, budgetPath+"?revision=1")}, "action": {"discard"}}
+	request(t, h, budgetPath+"?revision=1", session, discard, 303)
+	request(t, h, budgetPath+"?revision=1", session, nil, 404)
+}
+
+func budgetFormStamp(t *testing.T, h http.Handler, session *http.Cookie, path string) string {
+	t.Helper()
+	form, _ := budgetForm(t, h, session, path)
+	return form.Get("stamp")
 }

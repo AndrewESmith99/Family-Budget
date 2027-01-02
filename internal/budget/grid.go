@@ -28,6 +28,8 @@ type Row struct {
 
 type Grid struct {
 	Year                                         int
+	Revision                                     int
+	Reason                                       string
 	Published                                    bool
 	Complete                                     bool
 	Stamp                                        string
