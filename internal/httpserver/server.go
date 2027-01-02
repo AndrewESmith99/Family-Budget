@@ -97,6 +97,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.rollover(w, r, token)
 		return
 	}
+	if year, ok := variationYear(r.URL.Path); ok {
+		s.variation(w, r, token, year)
+		return
+	}
 	if year, ok := budgetYear(r.URL.Path); ok {
 		s.originalBudget(w, r, token, year)
 		return

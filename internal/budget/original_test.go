@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AndrewESmith99/Family-Budget/internal/actuals"
 	"github.com/AndrewESmith99/Family-Budget/internal/budget"
 	"github.com/AndrewESmith99/Family-Budget/internal/categories"
 	"github.com/AndrewESmith99/Family-Budget/internal/finance"
@@ -404,5 +405,60 @@ func TestArchiveChecksEveryDraftAndPreservesPublishedAmounts(t *testing.T) {
 		if err := budget.PublishOriginal(ctx, db, year, grid.Stamp); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAnnualSummaryUsesPublishedBudgetAndSelectedActualSource(t *testing.T) {
+	ctx := t.Context()
+	db, values := sample(t)
+	grid := original(t, db)
+	if err := budget.SaveOriginal(ctx, db, 2027, grid.Stamp, values); err != nil {
+		t.Fatal(err)
+	}
+	grid = original(t, db)
+	if err := budget.PublishOriginal(ctx, db, 2027, grid.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := categories.Save(ctx, db, categories.Category{Name: "New category", Kind: finance.Expense}); err != nil {
+		t.Fatal(err)
+	}
+	entries := []struct {
+		category int64
+		cents    finance.Cents
+		id       int64
+	}{
+		{category: 1, cents: 800000}, {category: 3, cents: 250000}, {category: 4, cents: 135000},
+		{category: 5, cents: 35000}, {category: 6, cents: 50000}, {category: 7, cents: 70000},
+		{category: 8, cents: 20000},
+	}
+	for i := range entries {
+		id, err := actuals.Create(ctx, db, actuals.Cell{Year: 2027, Month: 1, CategoryID: entries[i].category}, "2027-01-15", entries[i].cents, "Synthetic fixture", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[i].id = id
+	}
+	summary, err := budget.AnnualSummary(ctx, db, 2027, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.BudgetExpenses.Annual != 550000 || summary.ActualExpenses.Months[0] != 560000 || summary.VariationExpenses.Months[0] != -10000 || summary.Reserve.Annual != 55000 || summary.AdjustedBudgetSurplus.Annual != 195000 {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	if summary.ActualIncome.Months[0] != 800000 || summary.ActualSurplus.Months[0] != 240000 || summary.VariationSurplus.Months[0] != -10000 {
+		t.Fatalf("actual surplus: %+v", summary)
+	}
+	if summary.Rows[1].Category.Name != "Household" || summary.Rows[1].Budget.Months[0] != 410000 || summary.Rows[1].Actual.Months[0] != 420000 || summary.Rows[1].Variation.Months[0] != -10000 {
+		t.Fatalf("parent category did not roll up: %+v", summary.Rows[1])
+	}
+	if summary.Rows[len(summary.Rows)-1].Category.Name != "New category" || summary.Rows[len(summary.Rows)-1].Budget.Months[0] != 0 || summary.Rows[len(summary.Rows)-1].Actual.Months[0] != 20000 {
+		t.Fatalf("actuals without a category in the selected revision were omitted: %+v", summary.Rows[len(summary.Rows)-1])
+	}
+	if err := actuals.Delete(ctx, db, entries[2].id, "Refund entry"); err != nil {
+		t.Fatal(err)
+	}
+	summary, err = budget.AnnualSummary(ctx, db, 2027, 0)
+	if err != nil || summary.ActualExpenses.Months[0] != 425000 || summary.VariationExpenses.Months[0] != 125000 {
+		t.Fatalf("deleted entry summary: %+v %v", summary, err)
 	}
 }

@@ -8,6 +8,11 @@ monthly Excel figures.
 soft-delete and restore entries. Historical-source months block manual entry.
 No service has been deployed.
 
+**M11 — Variation and annual summary.** View monthly and annual Budget, Actual,
+favourable Variation, surplus, and 10% reserve totals against a selected
+published budget revision. Category summaries include parent roll-ups and
+expandable monthly detail. No service has been deployed.
+
 ## Check the configuration
 
 Use Go 1.24.4 or a compatible newer version with CGO enabled and a C compiler.

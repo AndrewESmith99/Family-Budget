@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Variation · Family Budget · {{.Env}}</title>
+  <link rel="stylesheet" href="/account.css">
+</head>
+<body>
+  <header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header>
+  <main class="workspace budget">
+    {{template "navigation" .}}
+    <div class="budget-title">
+      <h1>{{.Summary.Year}} Variation</h1>
+      <strong>Published revision {{.Summary.Revision}}</strong>
+    </div>
+    <p>Favourable amounts are positive. Income variation is Actual minus Budget; expense variation is Budget minus Actual. Surplus variation is Actual surplus minus Budget surplus.</p>
+    <nav aria-label="Published budget revision">
+      {{range .Versions}}
+      <a href="/years/{{.Year}}/variation?revision={{.Revision}}" {{if eq .Revision $.Summary.Revision}}aria-current="page"{{end}}>{{if eq .Revision 0}}Original{{else}}Revision {{.Revision}}{{end}}</a>
+      {{end}}
+    </nav>
+    <dl class="summary">
+      <div><dt>Budget income</dt><dd>{{.Summary.BudgetIncome.Annual.AUD}}</dd></div>
+      <div><dt>Actual income</dt><dd>{{.Summary.ActualIncome.Annual.AUD}}</dd></div>
+      <div><dt>Income variation</dt><dd>{{.Summary.VariationIncome.Annual.AUD}}</dd></div>
+      <div><dt>Budget expenses</dt><dd>{{.Summary.BudgetExpenses.Annual.AUD}}</dd></div>
+      <div><dt>Actual expenses</dt><dd>{{.Summary.ActualExpenses.Annual.AUD}}</dd></div>
+      <div><dt>Expense variation</dt><dd>{{.Summary.VariationExpenses.Annual.AUD}}</dd></div>
+      <div><dt>Budget surplus</dt><dd>{{.Summary.BudgetSurplus.Annual.AUD}}</dd></div>
+      <div><dt>Actual surplus</dt><dd>{{.Summary.ActualSurplus.Annual.AUD}}</dd></div>
+      <div><dt>Surplus variation</dt><dd>{{.Summary.VariationSurplus.Annual.AUD}}</dd></div>
+      <div><dt>Cash-flow reserve</dt><dd>{{.Summary.Reserve.Annual.AUD}}</dd></div>
+      <div><dt>Budget surplus after reserve</dt><dd>{{.Summary.AdjustedBudgetSurplus.Annual.AUD}}</dd></div>
+    </dl>
+    <h2>Monthly totals</h2>
+    <div class="sheet">
+      <table>
+        <thead><tr><th scope="col">Month</th><th scope="col">Budget income</th><th scope="col">Actual income</th><th scope="col">Income variation</th><th scope="col">Budget expenses</th><th scope="col">Actual expenses</th><th scope="col">Expense variation</th><th scope="col">Budget surplus</th><th scope="col">Actual surplus</th><th scope="col">Surplus variation</th><th scope="col">Reserve</th><th scope="col">After reserve</th></tr></thead>
+        <tbody>
+          {{range $i, $month := .Months}}
+          <tr><th scope="row">{{$month}}</th><td>{{index $.Summary.BudgetIncome.Months $i | aud}}</td><td>{{index $.Summary.ActualIncome.Months $i | aud}}</td><td>{{index $.Summary.VariationIncome.Months $i | aud}}</td><td>{{index $.Summary.BudgetExpenses.Months $i | aud}}</td><td>{{index $.Summary.ActualExpenses.Months $i | aud}}</td><td>{{index $.Summary.VariationExpenses.Months $i | aud}}</td><td>{{index $.Summary.BudgetSurplus.Months $i | aud}}</td><td>{{index $.Summary.ActualSurplus.Months $i | aud}}</td><td>{{index $.Summary.VariationSurplus.Months $i | aud}}</td><td>{{index $.Summary.Reserve.Months $i | aud}}</td><td>{{index $.Summary.AdjustedBudgetSurplus.Months $i | aud}}</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <h2>Category annual totals</h2>
+    <div class="sheet">
+      <table>
+        <thead><tr><th scope="col">Category</th><th scope="col">Budget</th><th scope="col">Actual</th><th scope="col">Variation</th></tr></thead>
+        <tbody>
+          {{range .Summary.Rows}}
+          {{$row := .}}
+          <tr><th scope="row">{{.Category.Path}}</th><td>{{.Budget.Annual.AUD}}</td><td>{{.Actual.Annual.AUD}}</td><td>{{.Variation.Annual.AUD}}</td></tr>
+          <tr><td colspan="4"><details><summary>Monthly detail for {{$row.Category.Path}}</summary><div class="sheet"><table><thead><tr><th scope="col">Month</th><th scope="col">Budget</th><th scope="col">Actual</th><th scope="col">Variation</th></tr></thead><tbody>{{range $i, $month := $.Months}}<tr><th scope="row">{{$month}}</th><td>{{index $row.Budget.Months $i | aud}}</td><td>{{index $row.Actual.Months $i | aud}}</td><td>{{index $row.Variation.Months $i | aud}}</td></tr>{{end}}</tbody></table></div></details></td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
