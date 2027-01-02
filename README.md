@@ -158,6 +158,23 @@ environment (`TEST` or `LIVE`), its own HTTPS origin and a unique 32-byte
 session key. Protect both files with mode `0600`. The unit runs as the matching
 service account and gives it a private state directory.
 
+For the authorised TEST instance on this LXC, `deploy/provision-test.sh`
+provisions the TEST account, installs a reviewed binary and the unit, generates
+the protected TEST session key, migrates the blank TEST database, starts the
+service and adds a tailnet-only HTTPS listener on port `8443`. Run it as root
+from the repository root with the node's exact Tailscale HTTPS origin and an
+absolute path to the candidate binary, for example:
+
+```sh
+deploy/provision-test.sh https://<tailscale-node>.<tailnet>.ts.net:8443 /absolute/path/to/family-budget
+```
+
+The script verifies that the origin matches this online Tailscale node and
+refuses to replace existing TEST paths or an existing route on port `8443`.
+It leaves existing HTTPS routes and LIVE untouched. After it starts TEST, use
+the printed `runuser` command to create the administrator interactively; the
+password is entered at the terminal and is not stored in the environment file.
+
 Migrate TEST with `FAMILY_BUDGET_ENV=TEST ./bin/family-budget migrate` before
 starting the TEST unit. LIVE schema migration is a separate explicit command:
 `FAMILY_BUDGET_ENV=LIVE ./bin/family-budget migrate-live --confirm LIVE`.
