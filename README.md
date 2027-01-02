@@ -13,6 +13,10 @@ favourable Variation, surplus, and 10% reserve totals against a selected
 published budget revision. Category summaries include parent roll-ups and
 expandable monthly detail. No service has been deployed.
 
+**M12 — Excel migration preview.** Upload the 2010 example workbook to review
+category mappings, source cells, missing monthly amounts, formula errors and
+annual reconciliations. Preview data is not stored or imported.
+
 ## Check the configuration
 
 Use Go 1.24.4 or a compatible newer version with CGO enabled and a C compiler.

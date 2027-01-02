@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/AndrewESmith99/Family-Budget/internal/auth"
+	"github.com/AndrewESmith99/Family-Budget/internal/migration"
 )
 
 //go:embed account.html
@@ -90,7 +91,20 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, http.StatusInternalServerError)
 		return
 	}
-	if r.Method == http.MethodPost && !s.validForm(w, r, token) {
+	if r.Method == http.MethodPost {
+		if r.URL.Path == "/migration/preview" {
+			defer func() {
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
+		}
+		if !s.validForm(w, r, token) {
+			return
+		}
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/migration" || r.Method == http.MethodPost && r.URL.Path == "/migration/preview" {
+		s.migration(w, r, token)
 		return
 	}
 	if r.URL.Path == "/rollover" {
@@ -192,8 +206,22 @@ func (s *server) validForm(w http.ResponseWriter, r *http.Request, token string)
 		// A full year submits twelve fields per leaf, including explicit zeros.
 		limit = 512 << 10
 	}
+	if r.URL.Path == "/migration/preview" {
+		limit = migration.MaxWorkbookBytes + (1 << 20)
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	if err := r.ParseForm(); err != nil {
+	var err error
+	if r.URL.Path == "/migration/preview" {
+		err = r.ParseMultipartForm(1 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			s.reject(w, http.StatusRequestEntityTooLarge)
+			return false
+		}
 		s.reject(w, http.StatusBadRequest)
 		return false
 	}
