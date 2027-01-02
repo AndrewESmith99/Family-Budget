@@ -86,3 +86,28 @@ func TestRolloverForm(t *testing.T) {
 		t.Fatal("raw cents leaked into form")
 	}
 }
+
+func TestActualEntryForm(t *testing.T) {
+	handler, password := newHandler(t)
+	session := signIn(t, handler, password)
+	h := handler.(*server)
+	publishFixture(t, h)
+	if res := request(t, handler, "/years/2027/actual?month=1", session, nil, 200); res == nil {
+		t.Fatal("missing Actual screen")
+	}
+	page := request(t, handler, "/years/2027/actual?month=1", session, nil, 200)
+	token := csrf(t, page, "/years/2027/actual")
+	form := url.Values{"csrf": {token}, "action": {"create"}, "category": {"2"}, "date": {"02/01/2027"}, "amount": {"123.45"}, "description": {"Power"}, "reason": {""}}
+	res := request(t, handler, "/years/2027/actual?month=1", session, form, 303)
+	_ = res
+	checkPage(t, request(t, handler, "/years/2027/actual?month=1", session, nil, 200), "Bills · $123.45", "Power", "Jan", "Feb", "Edit or delete")
+	edit := url.Values{"csrf": {token}, "action": {"edit"}, "id": {"1"}, "date": {"2027-01-02"}, "amount": {"$200.00"}, "description": {"Updated power"}, "reason": {"Corrected amount"}}
+	request(t, handler, "/years/2027/actual?month=1", session, edit, 303)
+	checkPage(t, request(t, handler, "/years/2027/actual?month=1", session, nil, 200), "Bills · $200.00", "Updated power")
+	del := url.Values{"csrf": {token}, "action": {"delete"}, "id": {"1"}, "reason": {"Duplicate"}}
+	request(t, handler, "/years/2027/actual?month=1", session, del, 303)
+	checkPage(t, request(t, handler, "/years/2027/actual?month=1", session, nil, 200), "Bills · $0.00", "Deleted · Duplicate")
+	restore := url.Values{"csrf": {token}, "action": {"restore"}, "id": {"1"}, "reason": {"Entry is valid"}}
+	request(t, handler, "/years/2027/actual?month=1", session, restore, 303)
+	checkPage(t, request(t, handler, "/years/2027/actual?month=1", session, nil, 200), "Bills · $200.00")
+}

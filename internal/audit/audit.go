@@ -160,7 +160,7 @@ func (f Fields) encode() (any, error) {
 			default:
 				return nil, ErrInvalidEvent
 			}
-		case "name", "kind", "status", "mode", "entry_date", "description", "archived_at", "deleted_at":
+		case "name", "kind", "status", "mode", "entry_date", "description", "archived_at", "deleted_at", "deleted_reason":
 			if text, ok := value.(string); value != nil && (!ok || !utf8.ValidString(text)) {
 				return nil, ErrInvalidEvent
 			}

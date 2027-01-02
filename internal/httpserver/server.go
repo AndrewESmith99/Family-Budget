@@ -101,6 +101,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.originalBudget(w, r, token, year)
 		return
 	}
+	if year, ok := actualPeriod(r.URL.Path); ok {
+		s.actual(w, r, token, year)
+		return
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /", "GET /years", "POST /years", "GET /categories", "POST /categories":
 		s.setup(w, r, token)

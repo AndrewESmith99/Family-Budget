@@ -11,6 +11,7 @@
   <main class="workspace budget">
     {{template "navigation" .}}
     <a class="cancel" href="/years?year={{.Year}}">← {{.Year}} overview</a>
+    <a class="open-budget" href="/years/{{.Year}}/actual">Open Actuals</a>
     <div class="budget-title">
       <h1>{{.Year}} {{if eq .Revision 0}}original{{else}}revised{{end}} budget</h1>
       <strong>{{if .Published}}Published{{else if .Review}}Review draft{{else}}Draft{{end}} · Revision {{.Revision}}</strong>

@@ -1,0 +1,16 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Year}} Actuals · Family Budget · {{.Env}}</title><link rel="stylesheet" href="/account.css"></head>
+<body><header class="{{.Env}}"><strong>{{.Env}}</strong> environment</header><main class="workspace">
+{{template "navigation" .}}<a class="cancel" href="/years?year={{.Year}}">← {{.Year}} overview</a>
+<h1>{{.Year}} Actuals</h1><nav class="months" aria-label="Month">{{range $i,$name := $.MonthNames}}<a href="?month={{add $i 1}}" {{if eq $.Month (add $i 1)}}aria-current="page"{{end}}>{{$name}}</a>{{end}}</nav>
+{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+{{range .Rows}}<section class="actual-category"><h2>{{.Category.Path}} · {{money .Total}}</h2>
+{{if .Historical}}<p>Historical summary is selected for this month. Manual entries are blocked.</p>{{else}}
+<form action="{{$.Path}}" method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><input type="hidden" name="category" value="{{.Category.ID}}">
+<label>Date<input type="text" name="date" placeholder="DD/MM/YYYY" value="{{$.Year}}-{{$.Month}}-01" required></label>
+<label>AUD amount<input name="amount" inputmode="decimal" required></label><label>Description<input name="description" maxlength="500" required></label><label>Reversal reason<input name="reason"></label><button>Add Actual</button></form>{{end}}
+{{range .Entries}}<article><strong>{{.Date}} · {{money .Cents}}</strong> {{.Description}}{{if .DeletedAt}}<small>Deleted · {{.DeletedReason}}</small>{{end}}
+{{if .DeletedAt}}<form action="{{$.Path}}" method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label>Restore reason<input name="reason" required></label><button name="action" value="restore">Restore</button></form>
+{{else}}<details><summary>Edit or delete</summary>
+<form action="{{$.Path}}" method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="edit"><label>Date<input name="date" value="{{.Date}}" required></label><label>AUD amount<input name="amount" value="{{money .Cents}}" required></label><label>Description<input name="description" value="{{.Description}}" required></label><label>Reason<input name="reason" required></label><button>Save edit</button></form>
+<form action="{{$.Path}}" method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label>Delete reason<input name="reason" required></label><button name="action" value="delete">Delete</button></form></details>{{end}}</article>{{end}}
+</section>{{end}}</main></body></html>
